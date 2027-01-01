@@ -4,13 +4,40 @@
 
 ## 当前状态
 
-- 当前版本：**0.1 潜行核心**（阶段 3 已完成，等待用户验收）
+- 当前版本：**0.1 潜行核心**（阶段 3 已完成并修复边缘闪烁，等待用户验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）
-- 下一步：用户确认阶段 3 验收后，开始阶段 4（追击、搜索、返回与被抓）
+- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）+ 边缘闪烁修复（墙体/箱子装饰 Trim 去共面、阴影参数入配置、2x MSAA 开启）
+- 下一步：用户确认阶段 3（含闪烁修复）验收后，开始阶段 4（追击、搜索、返回与被抓）；0.2R 随机大地图/事件规划已写入 ROADMAP，未实现、不提前做
 
 ## 阶段记录
+
+### 2027-01-01 阶段 3 修复：区块边缘跑动闪烁（待用户确认）
+
+用户反馈（带截图）：跑动时墙、箱子等区块边缘会闪烁；同时要求重新规划“随机地图、事件物资、目标任务”，先规划不写。当轮先修复闪烁并复核。
+
+原因：
+
+- `scripts/game/training_yard.gd` 中墙体装饰 Trim 顶面与墙体顶面共面（原中心 y = size.y × 0.5 - 0.06、厚度 0.12），箱子装饰同类做法；相机移动时产生深度冲突（z-fighting）。
+- `project.godot` 原未开启抗锯齿（`msaa_3d=0`），斜边在移动时出现像素阶梯闪烁。
+- 方向光阴影使用默认参数（`directional_shadow_max_distance=100` 等），长阴影边缘出现失真/斑点。
+
+修复：
+
+- `scripts/game/training_yard.gd`：墙体 Trim 中心改为 `size.y * 0.5 + 0.05`，箱子 Trim 中心改为 `size.y * 0.5 + 0.035`；Trim 与油桶盖 `cast_shadow = OFF`；碰撞体与墙体/道具尺寸不变。
+- `config/level_config.gd`：新增 `SUN_SHADOW_MAX_DISTANCE = 32.0`、`SUN_SHADOW_SPLIT_1 = 0.3`、`SUN_SHADOW_BIAS = 0.12`、`SUN_SHADOW_NORMAL_BIAS = 2.5`；方向光使用这些值。
+- `project.godot`：新增 `anti_aliasing/quality/msaa_3d=2`（2x MSAA）。依据 Godot 官方文档：Compatibility 渲染器支持 MSAA 3D（不支持 alpha to coverage）；参考 https://docs.godotengine.org/zh-cn/4.x/tutorials/rendering/renderers.html 与 https://docs.godotengine.org/en/latest/tutorials/3d/3d_antialiasing.html 。
+- `ROADMAP.md`：阶段 3 新增“修复边缘闪烁”验收项并勾选；在 0.2 与 0.3 之间新增“0.2R 随机大地图与事件（规划，待实现）”章节（默认 48×36 米、4–8 区、2–4 敌，可扩至 80×60 米；房间模板/随机事件物资/种子复现；当前未实现、未勾选）。
+
+验证（本机 2027-01-01）：
+
+- `python tools/subset_font.py` → exit 0，字体 `assets/fonts/NotoSansSC-Subset.otf` 162,104 B（546 字符 / 416 汉字）。
+- `godot --headless --path . --import` → exit 0。
+- `tools/smoke_test.gd` → `SMOKE_OK`；`tools/stage2_test.gd` → `PASS=80 FAIL=0`、`STAGE2_OK`；`tools/stage3_test.gd` → `PASS=66 FAIL=0`、`STAGE3_OK`；`tools/verify_player_animations.gd` → exit 0。
+- Web 导出 → exit 0；`GODOT_THREADS_ENABLED = false`；`build/web` 不含许可证为 35,328,843 B，含 `licenses/` 副本合计 35,335,583 B（未压缩，≤ 40 MB）。
+- 本地 Chrome 159 无头 + CDP 1280×720（端口 9234）实测新构建：主菜单→训练场正常；走到巡逻路线后触发“发现！警觉 100%”，HUD 与 29 条调试射线/全局警戒 100% 正常；控制台无脚本报错（仅 WebGL ReadPixels 性能提示）。
+- 对比截图（本地 `build/`，不入库）：`crop-before-after.png`、`crop-flicker-compare.png`（BEFORE / 修 Trim+阴影 / +2x MSAA 三列对比，墙与箱子局部放大后锯齿明显平滑）；`msaa-yard.png`、`fix-detect-1.png`、`fix-detect-4.png` 为修复后构建画面。
+- 本修复需提交推送后在线上再确认一次（见后续记录）。
 
 ### 2027-01-01 阶段 1（完成，等待用户验收）
 

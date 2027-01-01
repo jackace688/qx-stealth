@@ -66,7 +66,10 @@ func _build_environment() -> void:
 	sun.rotation_degrees = Cfg.SUN_ROTATION_DEGREES
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 45.0
+	sun.directional_shadow_max_distance = Cfg.SUN_SHADOW_MAX_DISTANCE
+	sun.directional_shadow_split_1 = Cfg.SUN_SHADOW_SPLIT_1
+	sun.shadow_bias = Cfg.SUN_SHADOW_BIAS
+	sun.shadow_normal_bias = Cfg.SUN_SHADOW_NORMAL_BIAS
 	add_child(sun)
 
 
@@ -144,7 +147,8 @@ func _add_box_wall(parent: Node3D, wall_name: String, center: Vector3, size: Vec
 	trim_mesh.size = Vector3(size.x + 0.04, 0.12, size.z + 0.04)
 	trim.mesh = trim_mesh
 	trim.material_override = _get_material(color.lightened(0.16 if outer else 0.10), 0.85)
-	trim.position = Vector3(0.0, size.y * 0.5 - 0.06, 0.0)
+	trim.position = Vector3(0.0, size.y * 0.5 + 0.05, 0.0)
+	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(trim)
 
 	var collision := CollisionShape3D.new()
@@ -189,7 +193,8 @@ func _add_box_prop(parent: Node3D, prop_name: String, center: Vector3, size: Vec
 	trim_mesh.size = Vector3(size.x * 0.92, 0.08, size.z * 0.92)
 	trim.mesh = trim_mesh
 	trim.material_override = _get_material(color.lightened(0.18), 0.8)
-	trim.position = Vector3(0.0, size.y * 0.5, 0.0)
+	trim.position = Vector3(0.0, size.y * 0.5 + 0.035, 0.0)
+	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(trim)
 
 	var collision := CollisionShape3D.new()
@@ -231,6 +236,7 @@ func _add_barrel(parent: Node3D, prop_name: String, center: Vector3, radius: flo
 	cap.mesh = cap_mesh
 	cap.material_override = _get_material(color.lightened(0.22), 0.7)
 	cap.position = Vector3(0.0, height * 0.5 + 0.01, 0.0)
+	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(cap)
 
 	var collision := CollisionShape3D.new()
