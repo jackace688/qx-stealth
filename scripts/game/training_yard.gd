@@ -568,6 +568,7 @@ func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, c
 func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: bool) -> ArrayMesh:
 	if rects.is_empty():
 		return null
+	rects = _expand_wall_rects_for_corners(rects)
 	var x_values: Array[float] = []
 	var z_values: Array[float] = []
 	for rect_v in rects:
@@ -625,6 +626,64 @@ func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: b
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, top_arrays)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_material(color.lightened(0.16 if outer else 0.10), 0.85))
 	return mesh
+
+
+func _expand_wall_rects_for_corners(rects: Array) -> Array:
+	var expanded_rects: Array = []
+	for i in range(rects.size()):
+		var rect: Dictionary = rects[i]
+		var x0: float = float(rect["x0"])
+		var x1: float = float(rect["x1"])
+		var z0: float = float(rect["z0"])
+		var z1: float = float(rect["z1"])
+		var width: float = x1 - x0
+		var depth: float = z1 - z0
+		var thickness: float = minf(width, depth)
+		var expanded: Dictionary = rect.duplicate()
+		if width >= depth:
+			var center_z: float = (z0 + z1) * 0.5
+			if _has_perpendicular_wall_end(rects, i, x1, center_z, true):
+				expanded["x1"] = x1 + thickness * 0.5
+			if _has_perpendicular_wall_end(rects, i, x0, center_z, true):
+				expanded["x0"] = x0 - thickness * 0.5
+		else:
+			var center_x: float = (x0 + x1) * 0.5
+			if _has_perpendicular_wall_end(rects, i, center_x, z1, false):
+				expanded["z1"] = z1 + thickness * 0.5
+			if _has_perpendicular_wall_end(rects, i, center_x, z0, false):
+				expanded["z0"] = z0 - thickness * 0.5
+		expanded_rects.append(expanded)
+	return expanded_rects
+
+
+func _has_perpendicular_wall_end(rects: Array, skip_index: int, point_x: float, point_z: float, want_vertical: bool) -> bool:
+	for j in range(rects.size()):
+		if j == skip_index:
+			continue
+		var other: Dictionary = rects[j]
+		var x0: float = float(other["x0"])
+		var x1: float = float(other["x1"])
+		var z0: float = float(other["z0"])
+		var z1: float = float(other["z1"])
+		var width: float = x1 - x0
+		var depth: float = z1 - z0
+		if want_vertical:
+			if depth <= width:
+				continue
+			var center_x: float = (x0 + x1) * 0.5
+			if absf(center_x - point_x) > 0.01:
+				continue
+			if absf(z0 - point_z) <= 0.01 or absf(z1 - point_z) <= 0.01:
+				return true
+		else:
+			if width <= depth:
+				continue
+			var center_z: float = (z0 + z1) * 0.5
+			if absf(center_z - point_z) > 0.01:
+				continue
+			if absf(x0 - point_x) <= 0.01 or absf(x1 - point_x) <= 0.01:
+				return true
+	return false
 
 
 func _dedupe_sorted_floats(values: Array[float]) -> Array[float]:

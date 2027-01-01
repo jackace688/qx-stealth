@@ -31,7 +31,7 @@
 - 提交与推送：0.2R 提交 `bf00770`「0.2R: 随机大地图、房间模板、随机事件与物资」已推送 `main`；GitHub Actions 运行 `53138565550` 的 build（46s，含字体子集、导入、Web 导出、上传）与 deploy（9s）全部成功。
 - 线上验收（Chrome 159 无头 + CDP，1280×720，`https://ikun-god.ccwu.cc/?v=02r`，只做一次打开检查）：主菜单显示“潜行 · 0.2R 随机大地图”与“随机大地图”按钮；点击后进入随机地图，HUD 显示“随机地图 · 种子 783527351 / 目标：取得机密文件”；F3 调试显示“随机种子：783527351 房间：4 敌人：2 / 事件：浓雾、局部停电 / 房间：L 形房间、小隔间、U 形房间、L 形房间 / 关键路径：出生点 → 机密文件 → 撤离点（4 个房间 · 2 名敌人）”；墙面/门洞/灯光正常，控制台仅引擎/OpenGL/WebGL ReadPixels 提示。截图：`build/online-02r-menu.png`、`online-02r-random.png`、`online-02r-debug.png`。
 - 线上/本地未覆盖：随机事件的逐项效果（浓雾/局部停电已有环境参数接入，补给掉落/加强巡逻未逐项试玩）、手机真机触屏与帧率、“换一张地图”完整胜利流程；等待用户试玩反馈。
-- 接缝修复（用户反馈“接缝有点不好看”）：`scripts/game/training_yard.gd` 的墙体由逐段 BoxMesh 改为按高度分组运行时合并的连续网格（墙面与墙顶分材质、去除重叠盒体导致的 z-fighting 与角部缺口；碰撞仍保留逐段 BoxShape3D）。门框改为立柱高 2.0、过梁高度贴合墙顶 2.3，消除门框与墙体重叠。仅做一次本地 1280×720 截图检查（`build/seam-fix-random.png`，墙体接缝消失），`--headless --import`、训练场启动与 Web 导出均 exit 0。Blender 5.3.1 已确认存在于 `D:\DevTools\Blender\blender-5.3.1-windows-x64\blender.exe`；本次接缝源于运行时墙体拼装，故用代码合并解决，后续模型/贴图打磨可用 Blender。
+- 接缝修复（用户反馈“接缝有点不好看”）：`scripts/game/training_yard.gd` 的墙体由逐段 BoxMesh 改为按高度分组运行时合并的连续网格（墙面与墙顶分材质、去除重叠盒体导致的 z-fighting；碰撞仍保留逐段 BoxShape3D）。门框改为立柱高 2.0、过梁高度贴合墙顶 2.3，消除门框与墙体重叠。首次合并后用户截图指出外墙拐角仍有 V 形缺口，根因是边界墙条端点在格子顶点相接处的 L 角外象限缺失；已补充 `_expand_wall_rects_for_corners()` / `_has_perpendicular_wall_end()`，把同组垂直墙在相接端延伸半个墙厚后再合并，角部补成完整方角。仅做一次本地 1280×720 截图检查（`build/seam-fix-2.png`、`build/seam-fix-2-corner.png`，角部无缺口），`--headless --import`、训练场启动与 Web 导出均 exit 0。Blender 5.3.1 已确认存在于 `D:\DevTools\Blender\blender-5.3.1-windows-x64\blender.exe`；本次接缝源于运行时墙体拼装，故用代码合并解决，后续模型/贴图打磨可用 Blender。
 
 ### 2027-01-01 0.2 潜行深度（完成实现、本地验证与线上部署验证，等待用户验收）
 
