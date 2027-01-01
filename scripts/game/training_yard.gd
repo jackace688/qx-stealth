@@ -505,8 +505,15 @@ func _build_walls() -> void:
 	add_child(walls)
 	var outer_walls: Array = _level.get("outer_walls", Cfg.OUTER_WALLS)
 	var inner_walls: Array = _level.get("inner_walls", [])
-	_build_merged_walls(walls, "OuterWalls", outer_walls, Cfg.OUTER_WALL_COLOR, true)
-	_build_merged_walls(walls, "InnerWalls", inner_walls, Cfg.INNER_WALL_COLOR, false)
+	if bool(_level.get("generated", false)):
+		# 随机地图：内外墙同高同厚同色，合并为一组连续网格，接墙处不会错台或重叠。
+		var combined_walls: Array = []
+		combined_walls.append_array(outer_walls)
+		combined_walls.append_array(inner_walls)
+		_build_merged_walls(walls, "GeneratedWalls", combined_walls, Cfg.INNER_WALL_COLOR, true)
+	else:
+		_build_merged_walls(walls, "OuterWalls", outer_walls, Cfg.OUTER_WALL_COLOR, true)
+		_build_merged_walls(walls, "InnerWalls", inner_walls, Cfg.INNER_WALL_COLOR, false)
 	var doorways: Array = _level.get("doorways", [])
 	if not doorways.is_empty():
 		var doorway_root := Node3D.new()

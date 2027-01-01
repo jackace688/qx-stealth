@@ -21,10 +21,11 @@ const MIN_ENEMIES := 2
 const BASE_MAX_ENEMIES := 3
 const MAX_ENEMIES := 4
 
-## 边界墙与室内隔墙尺寸（边界墙高度沿用 level_config.WALL_HEIGHT=2.6）。
+## 边界墙与室内隔墙尺寸：随机地图统一高度/厚度，避免相接处出现错台。
+## 高度与 level_config.WALL_HEIGHT=2.6 保持一致。
 const WALL_BOUNDARY_THICKNESS := 0.5
-const WALL_INTERIOR_HEIGHT := 2.3
-const WALL_INTERIOR_THICKNESS := 0.35
+const WALL_INTERIOR_HEIGHT := 2.6
+const WALL_INTERIOR_THICKNESS := 0.5
 const DOOR_FRAME_COLOR := Color(0.30, 0.34, 0.42, 1.0)
 const DOOR_LINTEL_HEIGHT := 2.35
 
