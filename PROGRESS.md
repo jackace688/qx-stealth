@@ -37,7 +37,9 @@
   - `godot --headless --path . --import` → exit 0；`godot --headless --path . res://scenes/game/training_yard.tscn --quit-after 3` → exit 0，无运行报错。
   - 未运行冒烟测试或自动通缉流程演示；通缉升星、2★/3★ 共享搜索、倒计时消星、躲藏加速与重新被看到恢复由用户试玩验收。
   - Web 导出：清理 `build/web` 后 `--export-release "Web" build/web/index.html` → exit 0；`GODOT_THREADS_ENABLED=false`；12 个文件含 `licenses/` 合计 35,487,523 B（index.wasm 32,012,415、index.pck 3,130,796、index.js 282,807、index.html 5,441 等），未压缩 ≤ 40 MB；已复制许可证。
-  - 提交与线上验收：待在推送后补充（见下文更新）。
+- 提交与推送：0.3 提交 `9b9b00b`「0.3: 通缉星级、搜索升级、消星倒计时与躲藏加速」已推送 `main`；GitHub Actions 运行 `53149191232` 的 build（含字体子集/导入/Web 导出/上传）与 deploy 全部成功。
+- 线上验收（Chrome 159 无头 + CDP，1280×720，`https://ikun-god.ccwu.cc/?v=03`，只做一次打开检查）：主菜单显示“潜行 · 0.3 通缉星级”与副标题“阶段 0.3：通缉星级 · 搜索与消星 · 躲藏加速”；点击“开始”进入第一关“夜港货场”，HUD、躲藏柜、石子、目标与灯光显示正常；控制台仅 Godot/OpenGL 信息与无头环境 WebGL ReadPixels 性能提示，无脚本报错。截图：`build/online-03-menu.png`、`build/online-03-yard.png`。
+- 未自动验证（等待用户试玩反馈）：1★ 升起时机、2★/3★ 升星与共享搜索、脱离视线后的闪烁倒计时与消星、躲藏柜加速、倒计时中再次被看到恢复原星级；按用户要求未运行冒烟测试或反复线上试玩。
 
 ### 2027-01-01 0.2R 随机大地图与事件（已实现、已导出，待用户试玩）
 
