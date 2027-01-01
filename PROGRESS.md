@@ -78,7 +78,10 @@
 - Web 导出：`--export-release "Web" build/web/index.html` → exit 0；未压缩总计 35,328,363 B（index.wasm 32,012,415、index.pck 2,978,376、index.js 282,807、index.html 5,441 等），满足 ≤ 40 MB；`GODOT_THREADS_ENABLED=false` 沿用之前配置；许可证复制到 `build/web/licenses/`。
 - 浏览器实测（Chrome 159 无头 + CDP，1280×720，本地 `python -m http.server` 服务 `build/web`）：从阶段 3 主菜单点击“开始”进入训练场；巡逻时 HUD 显示“敌人：巡逻 警觉 0%”，Knight 地面视野扇为青色；玩家走到 (4.25, 1.08) 附近、敌人行至 C→D 路段时触发发现（HUD“敌人：发现！ 警觉 100%”，扇形变红，头顶 `!`）；绕到矮墙后脱离视线约 2 秒后衰减至 34%，显示“起疑 ?”与黄色扇形；F3 调试面板显示 29 条射线、位置、距离与“视线：遮挡/可见”，调试射线与碰撞胶囊可见；页面控制台仅 Godot/OpenGL 版本信息，无脚本报错（无头环境 WebGL ReadPixels 为性能提示）。
 - 验收截图（本地 `build/`，不入库）：`stage3-browser-menu.png`、`stage3-browser-patrol.png`、`stage3-browser-patrol-2.png`、`stage3-browser-suspicious.png`（起疑 34%）、`stage3-browser-suspicious-debug.png`（起疑 52% + 调试射线/面板）、`stage3-browser-discovered.png`（发现 100%）、`stage3-browser-discovered-debug.png`（发现 100% + 调试射线/面板）；旧记录 `stage3-yard.png`、`stage3-t12.8.png` 等。
-- 说明/限制：本阶段是测试场地数值，敌人在发现后只是面向玩家，尚未接入阶段 4 的追击/搜索/返回与 1 秒抓捕；未新增触控按钮（沿用阶段 2 摇杆/蹲下/奔跑）；线上部署与线上验收待提交推送后补记。
+- 提交与推送：阶段 3 提交 `5f1baef`「阶段3: 巡逻敌人、视线遮挡、地面视野扇、警觉条与调试射线」已推送到 `main`；GitHub Actions 运行 `53124720854` 的 build 与 deploy 全部步骤成功。
+- 线上验收：Chrome 159 无头 + CDP 在 1280×720 打开正式域名 `https://ikun-god.ccwu.cc/?v=stage3`：主菜单显示“阶段 3 / 阶段 3：巡逻敌人 · 视野 · 警觉条”；点击“开始”进入训练场，巡逻 Knight 与地面青色视野扇正常显示，HUD“敌人：巡逻 警觉 0%”；控制玩家走到 (4.95, 4.44) 附近后敌人发现玩家，HUD 变为“敌人：发现！ 警觉 100%”，视野扇变红，敌人头顶显示 `!`；F3 调试面板显示“全局警戒：100% 发现敌人：1”“距离：3.12 米 · 视线：可见 · 射线：29 条”，29 条调试视线射线可见。页面控制台仅 Godot/OpenGL 信息与无头环境的 WebGL ReadPixels 性能提示，无脚本报错。截图：`build/online-stage3-menu.png`、`online-stage3-yard.png`、`online-stage3-debug-1.png`、`online-stage3-pos.png`、`online-stage3-wait1.png`、`online-stage3-discovered.png`（验收产物，不入库）。
+- 线上压缩传输实测（CDP Network，2027-01-01）：index.html 3,411 B (zstd) + index.js 71,392 B (gzip) + index.pck 2,889,083 B (gzip) + index.wasm 9,692,458 B (gzip) + index.png 21,947 B + index.icon.png 6,198 B = 12,684,489 B（约 12.1 MiB；音频 worklets 未计入）；满足压缩后 ≤ 40 MB。
+- 说明/限制：本阶段是测试场地数值，敌人在发现后只是面向玩家，尚未接入阶段 4 的追击/搜索/返回与 1 秒抓捕；未新增触控按钮（沿用阶段 2 摇杆/蹲下/奔跑）。
 
 ### 2027-01-01 阶段 2（完成，等待用户验收）
 
