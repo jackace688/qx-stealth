@@ -55,3 +55,5 @@
 - 无头 Chrome 159 在 1280×720 通过 CDP 实跑 `https://ikun-god.ccwu.cc/`：显示中文标题“潜行 · 0.1 原型”和“开始”按钮，点击后出现“按钮已响应 · 链路正常”；控制台无报错，仅有 WebGL ReadPixels 性能提示。截图：`F:\QX\build\custom2-before.png`、`F:\QX\build\custom2-after.png`（本地验收产物，未入库）。
 - 带重试下载验证自定义域名资源：index.js 282,807 B、index.pck 64,588 B、index.wasm 32,012,415 B、licenses/NotoSansSC-OFL.txt 4,301 B，均与 CI 导出体积一致。本机 curl 经代理访问 Cloudflare 时偶发 schannel SSL 握手失败或错误 43（本地网络/代理问题），重试或使用浏览器即正常；Chrome 浏览器实测通过。
 - 维护说明见 `cloudflare/README.md`；`cloudflare/.wrangler/` 为本地状态，已加入 `.gitignore`，不入库。
+- 访问入口明确：正式入口 `https://ikun-god.ccwu.cc/`；备用调试入口 `https://qx-stealth-proxy.jackace688.workers.dev/`；源站 `https://jackace688.github.io/qx-stealth/`。Cloudflare 当前只做 Worker 反向代理（不是 Cloudflare Pages），不存在 25 MiB 单文件限制；实际限制来自 GitHub（git 单文件 ≤ 100 MiB，Pages 站点约 1 GB、软带宽约 100 GB/月）。当前最大文件 index.wasm 为 32,012,415 B。
+- 中国大陆访问评估（2027-01-01）：三个入口均为境外服务，无稳定免费保证。本机直连测试（可能受本机网络环境影响）workers.dev 连接失败、被解析到异常 IP；自定义域名与 github.io 返回 200。自定义域名走 Cloudflare 免费版（非中国网络），是当前相对可用的入口；面向中国大陆用户仍需用多地手机网络实测，稳定方案需国内备案节点。
