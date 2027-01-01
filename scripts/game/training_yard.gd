@@ -422,7 +422,7 @@ func _build_environment() -> void:
 	sun.light_energy = Cfg.SUN_ENERGY
 	sun.rotation_degrees = Cfg.SUN_ROTATION_DEGREES
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = Cfg.SUN_SHADOW_MAX_DISTANCE
 	sun.directional_shadow_split_1 = Cfg.SUN_SHADOW_SPLIT_1
 	sun.shadow_bias = Cfg.SUN_SHADOW_BIAS
@@ -625,14 +625,14 @@ func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: b
 		side_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(side_verts)
 		side_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(side_normals)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, side_arrays)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_material(color, 0.92))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_wall_material(color, 0.92))
 	if not top_verts.is_empty():
 		var top_arrays: Array = []
 		top_arrays.resize(Mesh.ARRAY_MAX)
 		top_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(top_verts)
 		top_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(top_normals)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, top_arrays)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_material(color.lightened(0.16 if outer else 0.10), 0.85))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_wall_material(color.lightened(0.16 if outer else 0.10), 0.85))
 	return mesh
 
 
@@ -758,7 +758,7 @@ func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> voi
 	var width: float = float(data.get("width", MapSpec.CELL_SIZE))
 	var thickness: float = MapSpec.WALL_INTERIOR_THICKNESS
 	var height: float = MapSpec.WALL_INTERIOR_HEIGHT
-	var frame_material := _get_material(MapSpec.DOOR_FRAME_COLOR, 0.85)
+	var frame_material := _get_wall_material(MapSpec.DOOR_FRAME_COLOR, 0.85)
 	var post_height: float = minf(2.0, height)
 	var post_size := Vector3(0.24, post_height, thickness) if axis == "x" else Vector3(thickness, post_height, 0.24)
 	for side in [-1.0, 1.0]:
@@ -1037,6 +1037,21 @@ func _get_material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:
 	material.albedo_color = color
 	material.roughness = roughness
 	material.metallic = 0.0
+	_materials[key] = material
+	return material
+
+
+## 墙体/门框不接收阴影：墙面是薄几何体，在兼容渲染器的阴影贴图上容易出现自阴影斑点（斜纹闪烁）。
+## 墙体仍然投射阴影；地面与道具照常接收阴影。
+func _get_wall_material(color: Color, roughness: float = 0.92) -> StandardMaterial3D:
+	var key := "wall_" + color.to_html(true) + "_" + str(roughness)
+	if _materials.has(key):
+		return _materials[key] as StandardMaterial3D
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = roughness
+	material.metallic = 0.0
+	material.disable_receive_shadows = true
 	_materials[key] = material
 	return material
 

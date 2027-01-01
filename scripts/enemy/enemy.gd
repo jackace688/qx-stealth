@@ -59,6 +59,12 @@ var _debug_immediate: ImmediateMesh = null
 var _debug_ray_material: StandardMaterial3D = null
 var _debug_capsule: MeshInstance3D = null
 var _vision_ray_ends: PackedVector3Array = PackedVector3Array()
+var _last_vision_pos := Vector3.INF
+var _last_vision_yaw := 0.0
+var _last_vision_state := -1
+var _force_vision_refresh := true
+var _ui_last_state := -1
+var _ui_last_alert := -1.0
 
 var _alert_ui: Node3D = null
 var _alert_bar_fill: MeshInstance3D = null
@@ -104,7 +110,7 @@ func _physics_process(delta: float) -> void:
 	_vision_timer -= delta
 	if _vision_timer <= 0.0:
 		_vision_timer = Cfg.VISION_UPDATE_INTERVAL
-		_rebuild_vision_visuals()
+		_refresh_vision_visuals()
 	_update_alert_ui()
 
 
@@ -704,6 +710,19 @@ func _get_vision_color() -> Color:
 			return Cfg.VISION_COLOR_PATROL
 
 
+func _refresh_vision_visuals() -> void:
+	if not _force_vision_refresh:
+		if state == _last_vision_state \
+			and _last_vision_pos.distance_squared_to(global_position) < 0.04 \
+			and absf(wrapf(_facing_yaw - _last_vision_yaw, -PI, PI)) < deg_to_rad(1.5):
+			return
+	_force_vision_refresh = false
+	_last_vision_state = state
+	_last_vision_pos = global_position
+	_last_vision_yaw = _facing_yaw
+	_rebuild_vision_visuals()
+
+
 func _rebuild_vision_visuals() -> void:
 	if _vision_array_mesh == null:
 		return
@@ -757,7 +776,8 @@ func _rebuild_vision_visuals() -> void:
 	_vision_array_mesh.clear_surfaces()
 	if not vertices.is_empty():
 		_vision_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_rebuild_debug_rays(eye)
+	if debug_visible:
+		_rebuild_debug_rays(eye)
 
 
 func _rebuild_debug_rays(eye: Vector3) -> void:
@@ -777,10 +797,17 @@ func _update_alert_ui() -> void:
 	if _alert_bar_fill == null or _alert_icon == null:
 		return
 	var clamped: float = clampf(alert, 0.0, 1.0)
+	var state_changed: bool = state != _ui_last_state
+	if not state_changed and absf(clamped - _ui_last_alert) < 0.002:
+		return
+	_ui_last_state = state
+	_ui_last_alert = clamped
 	var inner_width: float = Cfg.ALERT_BAR_WIDTH - 0.08
 	_alert_bar_fill.scale = Vector3(maxf(clamped, 0.0001), 1.0, 1.0)
 	_alert_bar_fill.position = Vector3(-inner_width * 0.5 + inner_width * clamped * 0.5, 0.0, 0.004)
 	_alert_bar_fill.visible = clamped > 0.002
+	if not state_changed:
+		return
 	var color_index: int = clampi(state, 0, Cfg.ALERT_BAR_FILL_COLORS.size() - 1)
 	var fill_color: Color = Color(Cfg.ALERT_BAR_FILL_COLORS[color_index])
 	var fill_material := _alert_bar_fill.material_override as StandardMaterial3D
@@ -848,6 +875,12 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 		if Vector2(global_position.x - first.x, global_position.z - first.z).length() <= Cfg.WAYPOINT_REACH_DISTANCE:
 			_patrol_index = 1 % _patrol_points.size()
 	_vision_timer = 0.0
+	_last_vision_pos = Vector3.INF
+	_last_vision_yaw = _facing_yaw
+	_last_vision_state = state
+	_force_vision_refresh = true
+	_ui_last_state = -1
+	_ui_last_alert = -1.0
 	if model != null:
 		model.rotation.y = _facing_yaw
 	reset_physics_interpolation()
@@ -872,6 +905,7 @@ func set_debug_visible(enabled: bool) -> void:
 		_debug_ray_mesh.visible = enabled
 	if enabled:
 		_vision_timer = 0.0
+		_force_vision_refresh = true
 
 
 func toggle_debug() -> void:

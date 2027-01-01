@@ -4,13 +4,27 @@
 
 ## 当前状态
 
-- 当前版本：**0.3 通缉星级（先 3 星）**（在 0.2/0.2R 基础上新增通缉星级、升星、脱离视线倒计时消星、躲藏加速、2★/3★ 共享搜索；已提交推送并导出 Web，等待用户试玩验收）
+- 当前版本：**0.3 通缉星级（先 3 星）**（在 0.2/0.2R 基础上新增通缉星级、升星、脱离视线倒计时消星、躲藏加速、2★/3★ 共享搜索；并针对用户反馈完成随机地图闪烁与卡顿优化；已提交推送并导出 Web，等待用户试玩验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
 - 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（本轮实现；详细记录见下方 0.3 段）
-- 下一步：用户试玩 0.3 并反馈问题；0.4 道具与武器、0.5 打磨（含难度分级、模型贴图、5 星大规模追捕扩展）按 ROADMAP 待开发，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
+- 下一步：用户试玩 0.3（含最新闪烁/性能修复）并反馈问题；0.4 道具与武器、0.5 打磨（含难度分级、模型贴图、5 星大规模追捕扩展）按 ROADMAP 待开发，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-01 0.3 后续修复：随机地图残留闪烁 + 卡顿优化（用户反馈）
+
+- 用户反馈：随机地图墙角/墙边仍有小片斜纹闪烁，游戏太卡，可考虑用 Blender 换材质并优化代码。排查结论：墙体合并网格已无重叠面，剩下的是兼容渲染器方向光阴影贴图在薄墙/门楣顶面的自阴影斑点；性能热点是每帧 HUD 文本重排、敌人每 0.08 秒重建 29 条射线视野扇区（且始终重建调试线）、2 分片阴影、2x MSAA、随机地图灯 6–10 盏等。
+- 修复（本次改动）：
+  - `scripts/game/training_yard.gd`：新增 `_get_wall_material()`，墙体与门框使用 `disable_receive_shadows=true` 的材质（仍投射阴影，地面与道具照常接收阴影）；方向光改为 `SHADOW_ORTHOGONAL` 单个正交阴影分片。
+  - `config/level_config.gd`：`SUN_SHADOW_MAX_DISTANCE 32→60`、`SUN_SHADOW_BIAS 0.12→0.2`、`SUN_SHADOW_NORMAL_BIAS 2.5→4.0`、`SUN_SHADOW_SPLIT_1 0.3→0.1`（单分片下仅保留配置兼容）。
+  - `project.godot`：`msaa_3d 2→0`（Compatibility 不支持 FXAA，关闭 MSAA 换帧率）、方向光阴影贴图 `2048`（移动端 `1024`）。
+  - `config/level_spec.gd`：随机地图 `LAMP_COUNT_MIN/MAX 6/10→4/6`。
+  - `config/enemy_config.gd`：`VISION_RAYS 28→16`、`VISION_UPDATE_INTERVAL 0.08→0.18`。
+  - `scripts/enemy/enemy.gd`：新增 `_refresh_vision_visuals()`，位置移动 <0.2 米、朝向变化 <1.5° 且状态不变时跳过视野网格重建；调试射线只在 `debug_visible` 时重建；警报条 UI 仅在警觉值变化 ≥0.002 或状态变化时更新；`configure()` 重置相关缓存。
+  - `scripts/ui/hud.gd`：`_process` 增加 0.1 秒（10 Hz）刷新节流；状态文本、调试文本、抓捕进度条、触屏按钮文字/禁用状态只在变化时设置；`setup()` 重置刷新计时。
+- 验证（按用户要求仍不写/不跑冒烟测试）：`godot --headless --path F:\QX --import` exit 0；`godot --headless --fixed-fps 60 --path F:\QX res://scenes/game/training_yard.tscn --quit-after 3` exit 0，无运行报错（去掉无效的 `screen_space_aa` 警告后复跑通过）；Web 导出 exit 0，`GODOT_THREADS_ENABLED=false`，`build/web` 9 个文件合计 35,489,571 B（index.pck 3,132,844 B）；许可证已复制。未做线上逐项试玩，闪烁与帧率改善由用户试玩确认。
+- 关于 Blender：本机为 Blender 5.3.1（`D:\DevTools\Blender\blender-5.3.1-windows-x64\blender.exe`）。本轮闪烁根因是阴影接收/贴合而非材质外观，先用材质参数与几何/阴影设置修复；后续做模型、贴图、倒角模块或新角色时再用 Blender 生成资源并入 CREDITS。
 
 ### 2027-01-01 0.3 通缉星级（已实现、已导出，待用户试玩验收）
 

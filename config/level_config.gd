@@ -30,10 +30,11 @@ const OUTER_WALLS := [
 const SUN_COLOR := Color(0.82, 0.88, 1.0, 1.0)
 const SUN_ENERGY := 0.85
 const SUN_ROTATION_DEGREES := Vector3(-58.0, -38.0, 0.0)
-const SUN_SHADOW_MAX_DISTANCE := 32.0
-const SUN_SHADOW_SPLIT_1 := 0.3
-const SUN_SHADOW_BIAS := 0.12
-const SUN_SHADOW_NORMAL_BIAS := 2.5
+## 方向光只用一个正交阴影分片（2 分片会多一次阴影渲染），并加大偏移避免墙面 self-shadow 斑点。
+const SUN_SHADOW_MAX_DISTANCE := 60.0
+const SUN_SHADOW_SPLIT_1 := 0.1
+const SUN_SHADOW_BIAS := 0.2
+const SUN_SHADOW_NORMAL_BIAS := 4.0
 const AMBIENT_COLOR := Color(0.30, 0.40, 0.60, 1.0)
 const AMBIENT_ENERGY := 0.42
 const BACKGROUND_COLOR := Color(0.035, 0.05, 0.08, 1.0)

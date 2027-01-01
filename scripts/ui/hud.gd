@@ -20,6 +20,7 @@ const COLOR_TEXT := Color(0.93, 0.97, 1.0, 1.0)
 const COLOR_MUTED := Color(0.72, 0.82, 0.90, 0.92)
 const COLOR_ACCENT := Color(0.43, 0.82, 0.92, 1.0)
 const COLOR_DARK_TEXT := Color(0.03, 0.08, 0.11, 1.0)
+const UI_REFRESH_INTERVAL := 0.1
 
 var _player: PlayerScript
 var _camera_rig: Node
@@ -63,6 +64,7 @@ var _force_touch_mode := -1  # -1 自动(按触摸屏能力)，0 强制隐藏，
 var _touch_layer_shown := false
 var _wanted_blink_timer := 0.0
 var _wanted_blink_on := true
+var _ui_refresh_timer := 0.0
 
 
 func _ready() -> void:
@@ -87,12 +89,17 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
+	_apply_touch_visibility()
+	_ui_refresh_timer += delta
+	if _ui_refresh_timer < UI_REFRESH_INTERVAL:
+		return
+	var ui_delta := _ui_refresh_timer
+	_ui_refresh_timer = 0.0
 	_update_status_text()
 	if _debug_visible:
 		_update_debug_text()
 	_update_capture_ui()
-	_update_wanted_ui(delta)
-	_apply_touch_visibility()
+	_update_wanted_ui(ui_delta)
 	_update_touch_buttons()
 
 
@@ -108,6 +115,7 @@ func setup(player: PlayerScript, camera_rig: Node, enemies: Array = []) -> void:
 		_player.set_debug_visible(_debug_visible)
 	_sync_enemy_debug_visibility()
 	_update_status_text()
+	_ui_refresh_timer = 0.0
 
 
 func toggle_debug() -> void:
@@ -298,7 +306,8 @@ func _update_capture_ui() -> void:
 	if _capture_panel == null:
 		return
 	if _failure_visible or _victory_visible:
-		_capture_panel.visible = false
+		if _capture_panel.visible:
+			_capture_panel.visible = false
 		return
 	var progress := 0.0
 	for enemy in _enemies:
@@ -306,9 +315,13 @@ func _update_capture_ui() -> void:
 			continue
 		if enemy.has_method("get_capture_progress"):
 			progress = maxf(progress, float(enemy.call("get_capture_progress")))
-	_capture_panel.visible = progress > 0.001
-	if _capture_panel.visible and _capture_bar != null:
-		_capture_bar.value = clampf(progress * 100.0, 0.0, 100.0)
+	var show_panel: bool = progress > 0.001
+	if _capture_panel.visible != show_panel:
+		_capture_panel.visible = show_panel
+	if show_panel and _capture_bar != null:
+		var value: float = clampf(progress * 100.0, 0.0, 100.0)
+		if not is_equal_approx(_capture_bar.value, value):
+			_capture_bar.value = value
 
 
 func _update_wanted_ui(delta: float) -> void:
@@ -350,14 +363,22 @@ func _update_touch_buttons() -> void:
 		hidden = bool(_player.call("is_hidden"))
 	if _throw_button != null:
 		var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
-		_throw_button.text = "扔石子 %d" % stones
-		_throw_button.disabled = hidden or stones <= 0
+		var throw_text := "扔石子 %d" % stones
+		if _throw_button.text != throw_text:
+			_throw_button.text = throw_text
+		var throw_disabled := hidden or stones <= 0
+		if _throw_button.disabled != throw_disabled:
+			_throw_button.disabled = throw_disabled
 	if _interact_button != null:
-		_interact_button.text = "离开" if hidden else "互动"
+		var interact_text := "离开" if hidden else "互动"
+		if _interact_button.text != interact_text:
+			_interact_button.text = interact_text
 	if _crouch_button != null:
-		_crouch_button.disabled = hidden
+		if _crouch_button.disabled != hidden:
+			_crouch_button.disabled = hidden
 	if _sprint_button != null:
-		_sprint_button.disabled = hidden
+		if _sprint_button.disabled != hidden:
+			_sprint_button.disabled = hidden
 
 
 func _auto_touch_enabled() -> bool:
@@ -395,7 +416,7 @@ func _update_status_text() -> void:
 	var hidden := bool(_player.call("is_hidden")) if _player.has_method("is_hidden") else false
 	var mode_name: String = "躲藏中" if hidden else _player.get_move_mode_name()
 	var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
-	_status_label.text = "%s\n移动模式：%s    动作：%s    石子：%d\n噪音：%s\n敌人：%s\n目标：%s" % [
+	var new_text: String = "%s\n移动模式：%s    动作：%s    石子：%d\n噪音：%s\n敌人：%s\n目标：%s" % [
 		_level_text,
 		mode_name,
 		_player.get_animation_state_name(),
@@ -404,6 +425,8 @@ func _update_status_text() -> void:
 		_enemy_status_text(),
 		_objective_text,
 	]
+	if _status_label.text != new_text:
+		_status_label.text = new_text
 
 
 func _noise_text(radius: float) -> String:
@@ -451,7 +474,8 @@ func _update_debug_text() -> void:
 		AlertManager.get_discovered_count(),
 	]
 	text += _enemy_debug_text()
-	_debug_label.text = text
+	if _debug_label.text != text:
+		_debug_label.text = text
 
 
 func _enemy_status_text() -> String:

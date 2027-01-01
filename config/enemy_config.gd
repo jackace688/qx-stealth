@@ -45,8 +45,9 @@ const VIEW_COLLISION_MASK := 1
 const VIEW_EXCLUDE_PLAYER := true
 
 # ---- 地面视野显示与调试射线 ----
-const VISION_RAYS := 28
-const VISION_UPDATE_INTERVAL := 0.08
+## 地面视野扇区不需要每帧重建：降低射线数与刷新频率，明显减轻 Web/手机的物理与网格开销。
+const VISION_RAYS := 16
+const VISION_UPDATE_INTERVAL := 0.18
 const VISION_PLANE_HEIGHT := 0.045
 const VISION_COLOR_PATROL := Color(0.35, 0.82, 0.96, 0.26)
 const VISION_COLOR_SUSPICIOUS := Color(1.0, 0.82, 0.30, 0.34)
