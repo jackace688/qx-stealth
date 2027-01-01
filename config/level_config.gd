@@ -3,6 +3,8 @@ extends RefCounted
 ## 躲藏柜、石子补给、敌人巡逻路线与光照参数全部集中在这里。
 ## 坐标约定：地面 y=0；箱子/桶/柜子的 y 为底面高度；墙体 pos 为几何中心（y = size.y / 2）。
 ## 选中关卡通过 set_current_level() 设置；主菜单选择后进入 TrainingYard 场景读取当前关卡。
+## 0.2R：随机大地图生成结果通过 set_generated_level() 放在 RANDOM_LEVEL_INDEX 槽位，
+## 三个手工关卡保持不变；随机地图的重开/换图由 scenes/game/training_yard.gd 处理。
 
 const WALL_HEIGHT := 2.6
 const WALL_THICKNESS := 0.6
@@ -16,6 +18,7 @@ const FLOOR_GRID_CELL := 1.5
 const OUTSIDE_COLOR := Color(0.03, 0.04, 0.06, 1.0)
 const OUTER_WALL_COLOR := Color(0.31, 0.35, 0.43, 1.0)
 const INNER_WALL_COLOR := Color(0.40, 0.43, 0.50, 1.0)
+const RANDOM_LEVEL_INDEX := 3
 
 const OUTER_WALLS := [
 	{"pos": Vector3(0.0, WALL_HEIGHT * 0.5, -OUTER_WALL_Z), "size": Vector3(FLOOR_SIZE.x, WALL_HEIGHT, WALL_THICKNESS)},
@@ -308,25 +311,54 @@ const LEVELS := [
 
 
 static var current_level_index: int = 0
+static var _generated_levels: Dictionary = {}
 
 
 static func get_level_count() -> int:
 	return LEVELS.size()
 
 
+static func set_generated_level(spec: Dictionary) -> void:
+	if spec.is_empty():
+		_generated_levels.erase(RANDOM_LEVEL_INDEX)
+		return
+	_generated_levels[RANDOM_LEVEL_INDEX] = spec
+
+
+static func clear_generated_level() -> void:
+	_generated_levels.erase(RANDOM_LEVEL_INDEX)
+
+
+static func is_generated_level(index: int = -1) -> bool:
+	var resolved := get_current_level_index() if index < 0 else index
+	return _generated_levels.has(resolved)
+
+
+static func get_generated_level() -> Dictionary:
+	return _generated_levels.get(RANDOM_LEVEL_INDEX, {})
+
+
 static func get_current_level_index() -> int:
-	current_level_index = clampi(current_level_index, 0, LEVELS.size() - 1)
+	var max_index: int = RANDOM_LEVEL_INDEX if _generated_levels.has(RANDOM_LEVEL_INDEX) else LEVELS.size() - 1
+	current_level_index = clampi(current_level_index, 0, max_index)
 	return current_level_index
 
 
 static func set_current_level(index: int) -> void:
-	current_level_index = clampi(index, 0, LEVELS.size() - 1)
+	if index == RANDOM_LEVEL_INDEX and not _generated_levels.has(RANDOM_LEVEL_INDEX):
+		index = LEVELS.size() - 1
+	current_level_index = clampi(index, 0, RANDOM_LEVEL_INDEX)
 
 
 static func get_current_level() -> Dictionary:
+	if _generated_levels.has(get_current_level_index()):
+		return _generated_levels[get_current_level_index()]
 	return LEVELS[get_current_level_index()]
 
 
 static func get_level_name(index: int = -1) -> String:
-	var resolved := get_current_level_index() if index < 0 else clampi(index, 0, LEVELS.size() - 1)
+	var max_index: int = RANDOM_LEVEL_INDEX if _generated_levels.has(RANDOM_LEVEL_INDEX) else LEVELS.size() - 1
+	var resolved: int = get_current_level_index() if index < 0 else clampi(index, 0, max_index)
+	if _generated_levels.has(resolved):
+		return String((_generated_levels[resolved] as Dictionary).get("name", "随机地图"))
 	return String((LEVELS[resolved] as Dictionary)["name"])

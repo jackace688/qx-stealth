@@ -17,6 +17,8 @@ const HidingCabinetScript = preload("res://scripts/game/hiding_cabinet.gd")
 const StonePickupScript = preload("res://scripts/game/stone_pickup.gd")
 const StoneProjectileScript = preload("res://scripts/game/stone_projectile.gd")
 const QualityConfig = preload("res://config/quality_config.gd")
+const MapGenerator = preload("res://scripts/game/map_generator.gd")
+const MapSpec = preload("res://config/level_spec.gd")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
@@ -48,6 +50,7 @@ var _stone_counter := 0
 func _ready() -> void:
 	InputSetup.ensure_actions()
 	AlertManager.clear()
+	_apply_seed_override()
 	_level = Cfg.get_current_level()
 	var target_data: Dictionary = _level.get("target_item", {})
 	_target_pickup_radius = float(target_data.get("pickup_radius", 1.05))
@@ -65,6 +68,10 @@ func _ready() -> void:
 	_spawn_enemies()
 	hud.setup(player, camera_rig, _enemies)
 	hud.set_level_text(Cfg.get_level_name())
+	if hud.has_method("set_victory_message"):
+		hud.set_victory_message("已取得%s并成功撤离" % _target_name)
+	if hud.has_method("set_debug_extra_text"):
+		hud.set_debug_extra_text(_build_map_debug_text())
 	if not hud.restart_requested.is_connected(_on_restart_requested):
 		hud.restart_requested.connect(_on_restart_requested)
 	if not hud.menu_requested.is_connected(_on_menu_requested):
@@ -116,6 +123,46 @@ func _apply_cmdline_options() -> void:
 		elif arg == "--debug":
 			if not hud.is_debug_visible():
 				hud.toggle_debug()
+
+
+func _apply_seed_override() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--seed="):
+			var parsed := int(arg.trim_prefix("--seed="))
+			if parsed >= 0:
+				var spec: Dictionary = MapGenerator.generate(parsed)
+				if not spec.is_empty():
+					Cfg.set_generated_level(spec)
+					Cfg.set_current_level(Cfg.RANDOM_LEVEL_INDEX)
+
+
+func _build_map_debug_text() -> String:
+	if not bool(_level.get("generated", false)):
+		return ""
+	var event_names: Array = _level.get("event_names", [])
+	var room_names: Array = _level.get("room_names", [])
+	var event_parts := PackedStringArray()
+	for event_name in event_names:
+		event_parts.append(String(event_name))
+	var room_parts := PackedStringArray()
+	for room_name in room_names:
+		room_parts.append(String(room_name))
+	var text: String = "随机种子：%d   房间：%d   敌人：%d\n" % [
+		int(_level.get("seed", 0)),
+		int(_level.get("room_count", 0)),
+		_enemies.size(),
+	]
+	text += "事件：%s\n" % ("、".join(event_parts) if not event_parts.is_empty() else "无")
+	var room_line: String = "房间："
+	for i in range(room_parts.size()):
+		if i > 0 and i % 4 == 0:
+			room_line += "\n      "
+		elif i > 0:
+			room_line += "、"
+		room_line += room_parts[i]
+	text += room_line + "\n"
+	text += "关键路径：%s" % String(_level.get("key_path_summary", ""))
+	return text
 
 
 func _update_stone_pickups() -> void:
@@ -209,9 +256,14 @@ func _on_victory() -> void:
 	for enemy in _enemies:
 		if enemy != null and is_instance_valid(enemy):
 			enemy.set_physics_process(false)
-	var has_next := Cfg.get_current_level_index() < Cfg.get_level_count() - 1
+	var generated := bool(_level.get("generated", false))
+	var has_next := generated or Cfg.get_current_level_index() < Cfg.get_level_count() - 1
 	if hud.has_method("set_next_level_available"):
 		hud.call("set_next_level_available", has_next)
+	if hud.has_method("get_next_level_button"):
+		var next_button = hud.call("get_next_level_button")
+		if next_button != null:
+			next_button.text = "换一张地图" if generated else "下一关"
 	hud.show_victory()
 
 
@@ -243,6 +295,16 @@ func _on_menu_requested() -> void:
 
 
 func _on_next_level_requested() -> void:
+	if bool(_level.get("generated", false)):
+		var spec: Dictionary = MapGenerator.generate(-1)
+		if spec.is_empty():
+			return
+		Cfg.set_generated_level(spec)
+		Cfg.set_current_level(Cfg.RANDOM_LEVEL_INDEX)
+		_game_over = false
+		_victory = false
+		get_tree().change_scene_to_file(TRAINING_YARD_SCENE)
+		return
 	if Cfg.get_current_level_index() >= Cfg.get_level_count() - 1:
 		return
 	Cfg.set_current_level(Cfg.get_current_level_index() + 1)
@@ -299,6 +361,18 @@ func get_level_name() -> String:
 	return Cfg.get_level_name()
 
 
+func is_generated_map() -> bool:
+	return bool(_level.get("generated", false))
+
+
+func get_map_seed() -> int:
+	return int(_level.get("seed", 0))
+
+
+func get_map_debug_text() -> String:
+	return _build_map_debug_text()
+
+
 func apply_quality(quality: String, save: bool = false) -> void:
 	_quality = QualityConfig.normalize_quality(quality)
 	var high := _quality == QualityConfig.QUALITY_HIGH
@@ -317,16 +391,18 @@ func _toggle_quality() -> void:
 
 
 func _build_environment() -> void:
+	var ambient_multiplier: float = float(_level.get("ambient_multiplier", 1.0))
+	var fog_multiplier: float = float(_level.get("fog_multiplier", 1.0))
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Cfg.BACKGROUND_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Cfg.AMBIENT_COLOR
-	env.ambient_light_energy = Cfg.AMBIENT_ENERGY
+	env.ambient_light_energy = Cfg.AMBIENT_ENERGY * ambient_multiplier
 	env.fog_enabled = Cfg.FOG_ENABLED
 	env.fog_light_color = Cfg.FOG_LIGHT_COLOR
-	env.fog_light_energy = Cfg.FOG_LIGHT_ENERGY
-	env.fog_density = Cfg.FOG_DENSITY
+	env.fog_light_energy = Cfg.FOG_LIGHT_ENERGY * fog_multiplier
+	env.fog_density = Cfg.FOG_DENSITY * fog_multiplier
 	env.glow_enabled = Cfg.GLOW_ENABLED
 	env.glow_intensity = Cfg.GLOW_INTENSITY
 	env.glow_strength = Cfg.GLOW_STRENGTH
@@ -361,24 +437,53 @@ func _build_ground() -> void:
 	ground.collision_mask = 1
 	add_child(ground)
 
-	var floor_mesh := MeshInstance3D.new()
-	floor_mesh.name = "FloorMesh"
-	var plane := PlaneMesh.new()
-	plane.size = Cfg.FLOOR_SIZE
-	floor_mesh.mesh = plane
-	var shader_material := ShaderMaterial.new()
-	shader_material.shader = load(FLOOR_SHADER) as Shader
-	shader_material.set_shader_parameter("base_color", Cfg.FLOOR_BASE_COLOR)
-	shader_material.set_shader_parameter("grid_color", Cfg.FLOOR_GRID_COLOR)
-	shader_material.set_shader_parameter("cell_size", Cfg.FLOOR_GRID_CELL)
-	floor_mesh.material_override = shader_material
-	floor_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ground.add_child(floor_mesh)
+	var floor_rects: Array = _level.get("floor_rects", [])
+	var map_size: Vector2 = Cfg.FLOOR_SIZE
+	if _level.has("map_size"):
+		var map_size_value: Vector2 = _level["map_size"]
+		map_size = map_size_value
+	if floor_rects.is_empty():
+		var floor_mesh := MeshInstance3D.new()
+		floor_mesh.name = "FloorMesh"
+		var plane := PlaneMesh.new()
+		plane.size = map_size
+		floor_mesh.mesh = plane
+		var shader_material := ShaderMaterial.new()
+		shader_material.shader = load(FLOOR_SHADER) as Shader
+		shader_material.set_shader_parameter("base_color", Cfg.FLOOR_BASE_COLOR)
+		shader_material.set_shader_parameter("grid_color", Cfg.FLOOR_GRID_COLOR)
+		shader_material.set_shader_parameter("cell_size", Cfg.FLOOR_GRID_CELL)
+		floor_mesh.material_override = shader_material
+		floor_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ground.add_child(floor_mesh)
+	else:
+		var floor_root := Node3D.new()
+		floor_root.name = "FloorRects"
+		ground.add_child(floor_root)
+		for i in range(floor_rects.size()):
+			var rect: Dictionary = floor_rects[i]
+			var rect_size: Vector2 = rect["size"]
+			var rect_pos_value: Vector3 = rect["pos"]
+			var rect_color: Color = rect.get("color", Cfg.FLOOR_BASE_COLOR)
+			var rect_mesh := MeshInstance3D.new()
+			rect_mesh.name = "FloorRect_%d" % i
+			var rect_plane := PlaneMesh.new()
+			rect_plane.size = rect_size
+			rect_mesh.mesh = rect_plane
+			var rect_material := ShaderMaterial.new()
+			rect_material.shader = load(FLOOR_SHADER) as Shader
+			rect_material.set_shader_parameter("base_color", rect_color)
+			rect_material.set_shader_parameter("grid_color", Cfg.FLOOR_GRID_COLOR)
+			rect_material.set_shader_parameter("cell_size", Cfg.FLOOR_GRID_CELL)
+			rect_mesh.material_override = rect_material
+			rect_mesh.position = Vector3(rect_pos_value.x, 0.0, rect_pos_value.z)
+			rect_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			floor_root.add_child(rect_mesh)
 
 	var floor_collision := CollisionShape3D.new()
 	floor_collision.name = "FloorCollision"
 	var box := BoxShape3D.new()
-	box.size = Vector3(Cfg.FLOOR_SIZE.x, 0.5, Cfg.FLOOR_SIZE.y)
+	box.size = Vector3(map_size.x, 0.5, map_size.y)
 	floor_collision.shape = box
 	floor_collision.position = Vector3(0.0, -0.25, 0.0)
 	ground.add_child(floor_collision)
@@ -386,7 +491,7 @@ func _build_ground() -> void:
 	var outside_mesh := MeshInstance3D.new()
 	outside_mesh.name = "OutsideGround"
 	var outside_plane := PlaneMesh.new()
-	outside_plane.size = Vector2(64.0, 64.0)
+	outside_plane.size = Vector2(maxf(64.0, map_size.x + 40.0), maxf(64.0, map_size.y + 40.0))
 	outside_mesh.mesh = outside_plane
 	outside_mesh.material_override = _get_material(Cfg.OUTSIDE_COLOR, 1.0)
 	outside_mesh.position = Vector3(0.0, -0.03, 0.0)
@@ -398,13 +503,60 @@ func _build_walls() -> void:
 	var walls := Node3D.new()
 	walls.name = "Walls"
 	add_child(walls)
-	for i in Cfg.OUTER_WALLS.size():
-		var data: Dictionary = Cfg.OUTER_WALLS[i]
+	var outer_walls: Array = _level.get("outer_walls", Cfg.OUTER_WALLS)
+	for i in outer_walls.size():
+		var data: Dictionary = outer_walls[i]
 		_add_box_wall(walls, "OuterWall_%d" % i, data["pos"], data["size"], Cfg.OUTER_WALL_COLOR, true)
 	var inner_walls: Array = _level.get("inner_walls", [])
 	for i in inner_walls.size():
 		var data: Dictionary = inner_walls[i]
 		_add_box_wall(walls, "InnerWall_%d" % i, data["pos"], data["size"], Cfg.INNER_WALL_COLOR, false)
+	var doorways: Array = _level.get("doorways", [])
+	if not doorways.is_empty():
+		var doorway_root := Node3D.new()
+		doorway_root.name = "Doorways"
+		add_child(doorway_root)
+		for i in doorways.size():
+			_add_doorway(doorway_root, "Doorway_%d" % i, doorways[i])
+
+
+func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> void:
+	var doorway := Node3D.new()
+	doorway.name = doorway_name
+	var pos: Vector3 = data.get("pos", Vector3.ZERO)
+	doorway.position = Vector3(pos.x, 0.0, pos.z)
+	parent.add_child(doorway)
+	var axis: String = String(data.get("axis", "x"))
+	var width: float = float(data.get("width", MapSpec.CELL_SIZE))
+	var thickness: float = MapSpec.WALL_INTERIOR_THICKNESS
+	var height: float = MapSpec.WALL_INTERIOR_HEIGHT
+	var frame_material := _get_material(MapSpec.DOOR_FRAME_COLOR, 0.85)
+	var post_size := Vector3(0.24, height, thickness) if axis == "x" else Vector3(thickness, height, 0.24)
+	for side in [-1.0, 1.0]:
+		var post := MeshInstance3D.new()
+		post.name = "Post_%s" % ("L" if side < 0.0 else "R")
+		var post_mesh := BoxMesh.new()
+		post_mesh.size = post_size
+		post.mesh = post_mesh
+		post.material_override = frame_material
+		if axis == "x":
+			post.position = Vector3(side * (width * 0.5 - 0.12), height * 0.5, 0.0)
+		else:
+			post.position = Vector3(0.0, height * 0.5, side * (width * 0.5 - 0.12))
+		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		doorway.add_child(post)
+	var lintel := MeshInstance3D.new()
+	lintel.name = "Lintel"
+	var lintel_mesh := BoxMesh.new()
+	if axis == "x":
+		lintel_mesh.size = Vector3(width, height - 2.0, thickness)
+	else:
+		lintel_mesh.size = Vector3(thickness, height - 2.0, width)
+	lintel.mesh = lintel_mesh
+	lintel.material_override = frame_material
+	lintel.position = Vector3(0.0, 2.0 + (height - 2.0) * 0.5, 0.0)
+	lintel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	doorway.add_child(lintel)
 
 
 func _add_box_wall(parent: Node3D, wall_name: String, center: Vector3, size: Vector3, color: Color, outer: bool) -> void:

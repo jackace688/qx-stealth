@@ -46,6 +46,7 @@ var _victory_overlay: Control
 var _victory_restart_button: Button
 var _victory_menu_button: Button
 var _next_level_button: Button
+var _victory_message: Label
 
 var _debug_visible := false
 var _failure_visible := false
@@ -53,6 +54,7 @@ var _victory_visible := false
 var _objective_text := "取得情报芯片"
 var _quality_text := "画质：高"
 var _level_text := "第一关：夜港货场"
+var _debug_extra_text := ""
 var _force_touch_mode := -1  # -1 自动(按触摸屏能力)，0 强制隐藏，1 强制显示
 var _touch_layer_shown := false
 
@@ -272,6 +274,19 @@ func get_quality_text() -> String:
 	return _quality_text
 
 
+func set_victory_message(text: String) -> void:
+	if _victory_message != null:
+		_victory_message.text = text
+
+
+func set_debug_extra_text(text: String) -> void:
+	_debug_extra_text = text
+
+
+func get_debug_extra_text() -> String:
+	return _debug_extra_text
+
+
 func _update_capture_ui() -> void:
 	if _capture_panel == null:
 		return
@@ -380,6 +395,8 @@ func _update_debug_text() -> void:
 	text += "噪音半径：%.1f 米\n" % _player.get_noise_radius()
 	text += "触屏界面：%s\n" % ("显示" if _touch_layer_shown else "隐藏")
 	text += "%s\n" % _quality_text
+	if _debug_extra_text != "":
+		text += _debug_extra_text + "\n"
 	text += "全局警戒：%d%%   发现敌人：%d\n" % [
 		int(round(AlertManager.get_global_alert() * 100.0)),
 		AlertManager.get_discovered_count(),
@@ -523,10 +540,10 @@ func _build_ui() -> void:
 	_debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_debug_panel.add_theme_stylebox_override("panel", _panel_style())
 	_debug_label = _make_label("", 18, COLOR_MUTED)
-	_debug_label.custom_minimum_size = Vector2(470.0, 0.0)
+	_debug_label.custom_minimum_size = Vector2(600.0, 0.0)
 	_debug_panel.add_child(_debug_label)
 	_root.add_child(_debug_panel)
-	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 470.0))
+	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-640.0, 20.0, 620.0, 640.0))
 
 	# 顶部居中：抓捕进度
 	_capture_panel = PanelContainer.new()
@@ -711,6 +728,7 @@ func _build_ui() -> void:
 	success_message.name = "Message"
 	success_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	success_box.add_child(success_message)
+	_victory_message = success_message
 
 	var success_buttons := HBoxContainer.new()
 	success_buttons.name = "Buttons"
