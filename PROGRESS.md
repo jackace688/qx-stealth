@@ -37,7 +37,8 @@
 - Web 导出 → exit 0；`GODOT_THREADS_ENABLED = false`；`build/web` 不含许可证为 35,328,843 B，含 `licenses/` 副本合计 35,335,583 B（未压缩，≤ 40 MB）。
 - 本地 Chrome 159 无头 + CDP 1280×720（端口 9234）实测新构建：主菜单→训练场正常；走到巡逻路线后触发“发现！警觉 100%”，HUD 与 29 条调试射线/全局警戒 100% 正常；控制台无脚本报错（仅 WebGL ReadPixels 性能提示）。
 - 对比截图（本地 `build/`，不入库）：`crop-before-after.png`、`crop-flicker-compare.png`（BEFORE / 修 Trim+阴影 / +2x MSAA 三列对比，墙与箱子局部放大后锯齿明显平滑）；`msaa-yard.png`、`fix-detect-1.png`、`fix-detect-4.png` 为修复后构建画面。
-- 本修复需提交推送后在线上再确认一次（见后续记录）。
+- 提交与推送：`9bf2182`「修复阶段 3 区块边缘跑动闪烁并补充 0.2R 随机地图规划」；GitHub Actions 运行 `53127434016`（build 43s、deploy 9s，全部步骤 success）。
+- 线上验收（Chrome 159 无头 + CDP，1280×720，`https://ikun-god.ccwu.cc/?v=fix-msaa`）：主菜单显示“阶段 3”，点击“开始”进入训练场正常；控制台仅 Godot/OpenGL 引擎信息与无头环境 WebGL ReadPixels 性能提示，无脚本报错。截图 `F:\QX\build\online-fix-menu.png`、`F:\QX\build\online-fix-yard.png`；线上修复前后墙/箱子局部放大对比 `F:\QX\build\crop-online-fix.png`（线上页面已启用 2x MSAA，斜边阶梯平滑）。
 
 ### 2027-01-01 阶段 1（完成，等待用户验收）
 
