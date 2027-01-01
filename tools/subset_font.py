@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""重新裁剪游戏内嵌的 Noto Sans SC 子集字体。
+
+用法（在项目根目录）：
+    python tools/subset_font.py
+
+行为：
+- 扫描项目中的 .gd / .tscn / .tres / .json / .csv 文本，收集全部字符；
+- 额外保留可打印 ASCII 与常用中文标点/符号；
+- 从 tools/font_source/NotoSansSC-Regular.otf 生成
+  assets/fonts/NotoSansSC-Subset.otf，并写出字符清单 tools/font_charset.txt。
+
+新增界面文字后请重新运行本脚本，并提交更新后的子集字体。
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE_FONT = ROOT / "tools" / "font_source" / "NotoSansSC-Regular.otf"
+OUTPUT_FONT = ROOT / "assets" / "fonts" / "NotoSansSC-Subset.otf"
+CHARSET_FILE = ROOT / "tools" / "font_charset.txt"
+SCAN_SUFFIXES = {".gd", ".tscn", ".tres", ".json", ".csv"}
+SKIP_DIRS = {".git", ".godot", "build", "tools"}
+
+# 始终保留：可打印 ASCII + 常用中文标点/符号（防止简单文案或输入缺字）
+BASE_CHARS = "".join(chr(c) for c in range(0x20, 0x7F)) + (
+    "·×–—…“”‘’「」『』《》〈〉、。，：；！？（）【】〔〕￥℃"
+)
+
+
+def collect_chars() -> str:
+    chars = set(BASE_CHARS)
+    for path in sorted(ROOT.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in SCAN_SUFFIXES:
+            continue
+        rel_parts = path.relative_to(ROOT).parts
+        if any(part in SKIP_DIRS or part.startswith(".") for part in rel_parts[:-1]):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        chars.update(ch for ch in text if ch not in "\r\n\t")
+    return "".join(sorted(chars))
+
+
+def main() -> int:
+    if not SOURCE_FONT.is_file():
+        print(f"[subset] 找不到源字体: {SOURCE_FONT}", file=sys.stderr)
+        return 1
+
+    try:
+        from fontTools import subset
+    except ImportError:
+        print(
+            "[subset] 缺少 fonttools，请先执行：python -m pip install fonttools",
+            file=sys.stderr,
+        )
+        return 1
+
+    charset = collect_chars()
+    CHARSET_FILE.write_text(charset, encoding="utf-8", newline="\n")
+    OUTPUT_FONT.parent.mkdir(parents=True, exist_ok=True)
+
+    options = subset.Options()
+    options.layout_features = ["*"]
+    options.name_IDs = ["*"]
+    options.name_languages = ["*"]
+    options.notdef_outline = True
+    options.recommended_glyphs = True
+
+    font = subset.load_font(str(SOURCE_FONT), options)
+    try:
+        subsetter = subset.Subsetter(options=options)
+        subsetter.populate(text=charset)
+        subsetter.subset(font)
+        subset.save_font(font, str(OUTPUT_FONT), options)
+    finally:
+        font.close()
+
+    cjk = sum(1 for ch in charset if "\u4e00" <= ch <= "\u9fff")
+    print(f"[subset] 字符总数 {len(charset)}（汉字 {cjk}）")
+    print(
+        f"[subset] 写出 {OUTPUT_FONT.relative_to(ROOT).as_posix()}"
+        f"（{OUTPUT_FONT.stat().st_size} 字节）"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

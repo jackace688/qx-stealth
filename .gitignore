@@ -1,0 +1,11 @@
+# Godot 导入缓存（可重新生成）
+.godot/
+
+# 本地与 CI 的导出产物（由 GitHub Actions 重新生成并发布）
+build/
+
+# 杂项
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
