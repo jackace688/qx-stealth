@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 当前版本：**0.1 潜行核心**（阶段 5 已完成实现与本地验证，等待用户验收；0.1 仅剩手机真机帧率与线上压缩体积实测待补）
+- 当前版本：**0.1 潜行核心**（阶段 5 已完成实现、本地验证与线上部署验证，等待用户验收；0.1 仅剩手机真机帧率/触控完整流程待用户手机实测）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
 - 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）+ 边缘闪烁修复（墙体/箱子装饰 Trim 去共面、阴影参数入配置、2x MSAA 开启）+ 阶段 4（追击/搜索/返回/巡逻完整状态流转、近身持续 1 秒抓捕、任务失败界面、重新开始/返回主菜单、抓捕进度提示与调试信息；验证流程精简为单一冒烟测试）+ 阶段 5（目标物品“情报芯片”与拾取、撤离点与胜利界面、失败/重新开始/返回主菜单全流程、第一关“夜港货场”布置、4 盏暖/冷色点光源、雾与泛光、高/低画质切换并持久化、F8 切换、主菜单画质按钮、HUD 目标/画质信息；单一冒烟测试 57 项通过）
@@ -41,6 +41,9 @@
 - 本地截图（`build/`，不入库）：`stage5-menu.png`、`stage5-menu-low.png`、`stage5-menu-high.png`、`stage5-yard-high.png`、`stage5-yard-low.png`、`stage5-yard-high-2.png`、`stage5-target.png`、`stage5-target-2.png`、`stage5-target-3.png`、`stage5-victory-2.png`、`stage5-back-menu.png`；过程截图 `stage5-route-*.png`、`stage5-debug-pos.png`、`stage5-victory-debug.png`。
 - 帧率实测：真实渲染窗口（`Godot_v4.8-stable_win64_console.exe --path . --rendering-driver opengl3 --resolution 1280x720 --script tools/fps_probe.gd`，NVIDIA GeForce RTX 4060 Laptop GPU，Compatibility）第一关连续 5.00 秒 1000 帧，平均 200.0 帧/秒，高于电脑 60 帧目标。手机真机尚未实测（无设备），差距已记录在 ROADMAP；手机触控仅沿用阶段 2 的虚拟摇杆/按钮（Chrome 触屏模拟），本阶段新增的目标/撤离未在真机触控验证。
   - 说明：无头 Chrome 在 SwiftShader 软件渲染下帧率较低且受主线程调度影响，仅用于功能验收，不作为性能结论。
+- 提交与推送：阶段 5 提交 `ba9196b`「阶段5: 目标/撤离/胜负界面、第一关画质与高低画质档」已推送到 `main`；GitHub Actions 运行 `53133083711` 的 build 与 deploy 全部步骤成功。
+- 线上验收（Chrome 159 无头 + CDP，1280×720，`https://ikun-god.ccwu.cc/?v=stage5`）：主菜单显示“阶段 5”与“画质：高”按钮，点击开始进入“第一关：夜港货场”；F8 切换低画质（关闭阴影与泛光）再切回高画质，HUD 显示“目标：取得情报芯片”与 F8 提示；控制台仅 Godot/OpenGL 信息与无头环境 WebGL ReadPixels 提示，无脚本错误。按用户“减少复核”要求，阶段 5 的完整通关（目标→撤离→胜利）在本地浏览器与冒烟测试验证，线上只做一次打开/画质确认，未重复线上通关。线上截图：`build/online-stage5-menu.png`、`online-stage5-yard.png`、`online-stage5-yard-low.png`、`online-stage5-yard-high.png`（验收产物，不入库）。
+- 线上首次加载压缩传输实测（CDP Network encodedDataLength，`https://ikun-god.ccwu.cc/?v=stage5sizes`）：`/index.html` 3,156 B（zstd）、`/index.js` 71,603 B（gzip）、`/index.pck` 2,936,504 B（gzip）、`/index.wasm` 9,692,435 B（gzip）、`/index.png` 21,890 B、`/index.icon.png` 6,191 B，合计 12,731,779 B（约 12.73 MB），远低于 40 MB 目标。
 - 难度分级：用户 2027-01-01 提出“后期也可以搞难度分级，先记着”，已记录到 ROADMAP 0.5 待实现清单，本阶段未实现。
 
 ### 2027-01-01 阶段 4（完成，等待用户验收）
