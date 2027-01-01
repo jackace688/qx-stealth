@@ -505,16 +505,16 @@ func _build_walls() -> void:
 	add_child(walls)
 	var outer_walls: Array = _level.get("outer_walls", Cfg.OUTER_WALLS)
 	var inner_walls: Array = _level.get("inner_walls", [])
+	var doorways: Array = _level.get("doorways", [])
 	if bool(_level.get("generated", false)):
 		# 随机地图：内外墙同高同厚同色，合并为一组连续网格，接墙处不会错台或重叠。
 		var combined_walls: Array = []
 		combined_walls.append_array(outer_walls)
 		combined_walls.append_array(inner_walls)
-		_build_merged_walls(walls, "GeneratedWalls", combined_walls, Cfg.INNER_WALL_COLOR, true)
+		_build_merged_walls(walls, "GeneratedWalls", combined_walls, Cfg.INNER_WALL_COLOR, true, doorways)
 	else:
-		_build_merged_walls(walls, "OuterWalls", outer_walls, Cfg.OUTER_WALL_COLOR, true)
-		_build_merged_walls(walls, "InnerWalls", inner_walls, Cfg.INNER_WALL_COLOR, false)
-	var doorways: Array = _level.get("doorways", [])
+		_build_merged_walls(walls, "OuterWalls", outer_walls, Cfg.OUTER_WALL_COLOR, true, doorways)
+		_build_merged_walls(walls, "InnerWalls", inner_walls, Cfg.INNER_WALL_COLOR, false, doorways)
 	if not doorways.is_empty():
 		var doorway_root := Node3D.new()
 		doorway_root.name = "Doorways"
@@ -523,7 +523,7 @@ func _build_walls() -> void:
 			_add_doorway(doorway_root, "Doorway_%d" % i, doorways[i])
 
 
-func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, color: Color, outer: bool) -> void:
+func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, color: Color, outer: bool, doorways: Array = []) -> void:
 	if wall_list.is_empty():
 		return
 	var by_height: Dictionary = {}
@@ -563,7 +563,7 @@ func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, c
 			shape.size = wall_size
 			collision.shape = shape
 			body.add_child(collision)
-		var merged_mesh := _build_merged_wall_mesh(rects, height, color, outer)
+		var merged_mesh := _build_merged_wall_mesh(rects, height, color, outer, doorways)
 		if merged_mesh != null:
 			var mesh_instance := MeshInstance3D.new()
 			mesh_instance.name = "Mesh"
@@ -572,10 +572,10 @@ func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, c
 		group_index += 1
 
 
-func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: bool) -> ArrayMesh:
+func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: bool, doorways: Array = []) -> ArrayMesh:
 	if rects.is_empty():
 		return null
-	rects = _expand_wall_rects_for_corners(rects)
+	rects = _expand_wall_rects_for_corners(rects, doorways)
 	var x_values: Array[float] = []
 	var z_values: Array[float] = []
 	for rect_v in rects:
@@ -635,7 +635,7 @@ func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: b
 	return mesh
 
 
-func _expand_wall_rects_for_corners(rects: Array) -> Array:
+func _expand_wall_rects_for_corners(rects: Array, doorways: Array = []) -> Array:
 	var expanded_rects: Array = []
 	for i in range(rects.size()):
 		var rect: Dictionary = rects[i]
@@ -647,20 +647,55 @@ func _expand_wall_rects_for_corners(rects: Array) -> Array:
 		var depth: float = z1 - z0
 		var thickness: float = minf(width, depth)
 		var expanded: Dictionary = rect.duplicate()
+		var extension: float = thickness * 0.5
 		if width >= depth:
 			var center_z: float = (z0 + z1) * 0.5
 			if _has_perpendicular_wall_end(rects, i, x1, center_z, true):
-				expanded["x1"] = x1 + thickness * 0.5
+				if not _rect_overlaps_doorway(x1, x1 + extension, z0, z1, doorways):
+					expanded["x1"] = x1 + extension
 			if _has_perpendicular_wall_end(rects, i, x0, center_z, true):
-				expanded["x0"] = x0 - thickness * 0.5
+				if not _rect_overlaps_doorway(x0 - extension, x0, z0, z1, doorways):
+					expanded["x0"] = x0 - extension
 		else:
 			var center_x: float = (x0 + x1) * 0.5
 			if _has_perpendicular_wall_end(rects, i, center_x, z1, false):
-				expanded["z1"] = z1 + thickness * 0.5
+				if not _rect_overlaps_doorway(x0, x1, z1, z1 + extension, doorways):
+					expanded["z1"] = z1 + extension
 			if _has_perpendicular_wall_end(rects, i, center_x, z0, false):
-				expanded["z0"] = z0 - thickness * 0.5
+				if not _rect_overlaps_doorway(x0, x1, z0 - extension, z0, doorways):
+					expanded["z0"] = z0 - extension
 		expanded_rects.append(expanded)
 	return expanded_rects
+
+
+func _rect_overlaps_doorway(x0: float, x1: float, z0: float, z1: float, doorways: Array) -> bool:
+	for doorway_v in doorways:
+		if not doorway_v is Dictionary:
+			continue
+		var doorway: Dictionary = doorway_v
+		var pos: Vector3 = doorway.get("pos", Vector3.ZERO)
+		var axis: String = String(doorway.get("axis", "x"))
+		var width: float = float(doorway.get("width", MapSpec.CELL_SIZE))
+		var half_thickness: float = MapSpec.WALL_INTERIOR_THICKNESS * 0.5
+		var ox0: float
+		var ox1: float
+		var oz0: float
+		var oz1: float
+		if axis == "x":
+			ox0 = pos.x - width * 0.5
+			ox1 = pos.x + width * 0.5
+			oz0 = pos.z - half_thickness
+			oz1 = pos.z + half_thickness
+		else:
+			ox0 = pos.x - half_thickness
+			ox1 = pos.x + half_thickness
+			oz0 = pos.z - width * 0.5
+			oz1 = pos.z + width * 0.5
+		var overlap_x: float = minf(x1, ox1) - maxf(x0, ox0)
+		var overlap_z: float = minf(z1, oz1) - maxf(z0, oz0)
+		if overlap_x > 0.01 and overlap_z > 0.01:
+			return true
+	return false
 
 
 func _has_perpendicular_wall_end(rects: Array, skip_index: int, point_x: float, point_z: float, want_vertical: bool) -> bool:
