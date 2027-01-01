@@ -12,7 +12,8 @@
 - 渲染：Compatibility；Web 导出关闭 Thread Support。
 - 部署：GitHub 公开仓库 + GitHub Actions 自动导出 Web + GitHub Pages（免费、无需绑卡）。
   - 仓库：https://github.com/jackace688/qx-stealth
-  - 站点：https://jackace688.github.io/qx-stealth/ （2027-01-01 阶段 1 已验证可访问）
+  - 自定义域名（正式入口）：https://ikun-god.ccwu.cc/ —— Cloudflare Worker 反向代理到 GitHub Pages（源码与部署说明见 `cloudflare/`）
+  - Pages 源站：https://jackace688.github.io/qx-stealth/ （2027-01-01 阶段 1 已验证可访问）
 - 性能目标：电脑 60 帧；手机 30 帧以上；首次加载压缩后尽量 ≤ 40 MB；贴图一般 ≤ 1024×1024。
 - 工作流程：每阶段结束停下 → 给出验收方法 → 用户确认后才继续；每阶段提交一次 git 并更新 `PROGRESS.md`。
 - 验证要求：每次改动后实际运行检查（Godot 无界面模式 + Web 导出测试），报错修完再汇报；没实际验证过的事不写“已完成”。
@@ -141,4 +142,4 @@
 - [ ] 手机横屏体验优化：安全区、触控按钮尺寸与布局、横竖屏提示。
 - [ ] 性能实测：电脑 60 帧、手机 30 帧以上；首次加载压缩后 ≤ 40 MB 或说明差距。
 - [ ] 全部版本回归验收清单通过；README、ROADMAP、PROGRESS、CREDITS 完善。
-- [ ] 最终交付前与用户确认发布地址（自定义域名/Cloudflare DNS 由用户手动设置）。
+- [ ] 最终交付前与用户确认发布地址（当前正式入口为 https://ikun-god.ccwu.cc/ ，Cloudflare Worker 反代 Pages）。
