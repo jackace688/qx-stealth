@@ -1,6 +1,6 @@
 extends CanvasLayer
-## 阶段 2-4 调试/触屏 HUD：状态文字、敌人警戒摘要、抓捕进度条、失败界面、
-## 桌面键位提示、虚拟摇杆、蹲下/奔跑按钮、F3 调试面板（含敌人状态/警觉/视线与射线数）。
+## 阶段 2-5 调试/触屏 HUD：状态/目标文字、敌人警戒摘要、抓捕进度条、失败与任务成功界面、
+## 桌面键位提示、虚拟摇杆、蹲下/奔跑按钮、F3 调试面板（含敌人状态/警觉/视线与射线数、画质）。
 ## 界面全部用脚本构建，字体使用项目内置的 Noto Sans SC 子集（新增文字后需重跑 tools/subset_font.py）。
 
 signal restart_requested
@@ -36,9 +36,15 @@ var _capture_bar: ProgressBar
 var _failure_overlay: Control
 var _restart_button: Button
 var _menu_button: Button
+var _victory_overlay: Control
+var _victory_restart_button: Button
+var _victory_menu_button: Button
 
 var _debug_visible := false
 var _failure_visible := false
+var _victory_visible := false
+var _objective_text := "取得情报芯片"
+var _quality_text := "画质：高"
 var _force_touch_mode := -1  # -1 自动(按触摸屏能力)，0 强制隐藏，1 强制显示
 var _touch_layer_shown := false
 
@@ -159,6 +165,9 @@ func is_failure_visible() -> bool:
 
 
 func show_failure() -> void:
+	_victory_visible = false
+	if _victory_overlay != null:
+		_victory_overlay.visible = false
 	_failure_visible = true
 	if _failure_overlay != null:
 		_failure_overlay.visible = true
@@ -176,10 +185,63 @@ func hide_failure() -> void:
 		_failure_overlay.visible = false
 
 
+func show_victory() -> void:
+	_failure_visible = false
+	if _failure_overlay != null:
+		_failure_overlay.visible = false
+	_victory_visible = true
+	if _victory_overlay != null:
+		_victory_overlay.visible = true
+	if _capture_panel != null:
+		_capture_panel.visible = false
+	if _joystick != null:
+		_joystick.reset_value()
+	if _victory_restart_button != null:
+		_victory_restart_button.grab_focus()
+
+
+func hide_victory() -> void:
+	_victory_visible = false
+	if _victory_overlay != null:
+		_victory_overlay.visible = false
+
+
+func is_victory_visible() -> bool:
+	return _victory_visible
+
+
+func get_victory_overlay() -> Control:
+	return _victory_overlay
+
+
+func get_victory_restart_button() -> Button:
+	return _victory_restart_button
+
+
+func get_victory_menu_button() -> Button:
+	return _victory_menu_button
+
+
+func set_objective_text(text: String) -> void:
+	_objective_text = text
+
+
+func get_objective_text() -> String:
+	return _objective_text
+
+
+func set_quality_text(text: String) -> void:
+	_quality_text = text
+
+
+func get_quality_text() -> String:
+	return _quality_text
+
+
 func _update_capture_ui() -> void:
 	if _capture_panel == null:
 		return
-	if _failure_visible:
+	if _failure_visible or _victory_visible:
 		_capture_panel.visible = false
 		return
 	var progress := 0.0
@@ -225,11 +287,12 @@ func _apply_touch_visibility() -> void:
 func _update_status_text() -> void:
 	if _player == null or _status_label == null or not is_instance_valid(_player):
 		return
-	_status_label.text = "移动模式：%s    动作：%s\n噪音：%s\n敌人：%s" % [
+	_status_label.text = "移动模式：%s    动作：%s\n噪音：%s\n敌人：%s\n目标：%s" % [
 		_player.get_move_mode_name(),
 		_player.get_animation_state_name(),
 		_noise_text(_player.get_noise_radius()),
 		_enemy_status_text(),
+		_objective_text,
 	]
 
 
@@ -256,6 +319,7 @@ func _update_debug_text() -> void:
 	text += "碰撞胶囊：半径 %.2f · 高 %.2f · 显示中\n" % [Cfg.CAPSULE_RADIUS, Cfg.CAPSULE_HEIGHT]
 	text += "噪音半径：%.1f 米\n" % _player.get_noise_radius()
 	text += "触屏界面：%s\n" % ("显示" if _touch_layer_shown else "隐藏")
+	text += "%s\n" % _quality_text
 	text += "全局警戒：%d%%   发现敌人：%d\n" % [
 		int(round(AlertManager.get_global_alert() * 100.0)),
 		AlertManager.get_discovered_count(),
@@ -366,7 +430,7 @@ func _build_ui() -> void:
 	top_bar.name = "TopBar"
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(top_bar)
-	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 140.0))
+	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 172.0))
 
 	_status_panel = PanelContainer.new()
 	_status_panel.name = "StatusPanel"
@@ -390,7 +454,7 @@ func _build_ui() -> void:
 	_debug_label.custom_minimum_size = Vector2(470.0, 0.0)
 	_debug_panel.add_child(_debug_label)
 	_root.add_child(_debug_panel)
-	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 430.0))
+	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 470.0))
 
 	# 顶部居中：抓捕进度
 	_capture_panel = PanelContainer.new()
@@ -421,7 +485,7 @@ func _build_ui() -> void:
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    F3 调试    F9 触控    Esc 返回",
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    F8 画质    F3 调试    F9 触控    Esc 返回",
 		20, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -523,6 +587,62 @@ func _build_ui() -> void:
 	_menu_button.name = "MenuButton"
 	_menu_button.pressed.connect(_on_menu_pressed)
 	buttons.add_child(_menu_button)
+
+	# 成功界面（最上层，与失败界面同结构）
+	_victory_overlay = Control.new()
+	_victory_overlay.name = "SuccessOverlay"
+	_victory_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_victory_overlay)
+	_victory_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_victory_overlay.visible = false
+
+	var success_dim := ColorRect.new()
+	success_dim.name = "Dim"
+	success_dim.color = Color(0.01, 0.035, 0.025, 0.78)
+	success_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_victory_overlay.add_child(success_dim)
+	success_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var success_center := CenterContainer.new()
+	success_center.name = "Center"
+	success_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_victory_overlay.add_child(success_center)
+	success_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var success_panel := PanelContainer.new()
+	success_panel.name = "SuccessPanel"
+	success_panel.add_theme_stylebox_override("panel", _victory_panel_style())
+	success_center.add_child(success_panel)
+
+	var success_box := VBoxContainer.new()
+	success_box.add_theme_constant_override("separation", 18)
+	success_panel.add_child(success_box)
+
+	var success_title := _make_label("任务成功", 46, Color(0.82, 1.0, 0.88, 1.0))
+	success_title.name = "Title"
+	success_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	success_box.add_child(success_title)
+
+	var success_message := _make_label("已取得情报芯片并成功撤离", 24, COLOR_MUTED)
+	success_message.name = "Message"
+	success_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	success_box.add_child(success_message)
+
+	var success_buttons := HBoxContainer.new()
+	success_buttons.name = "Buttons"
+	success_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	success_buttons.add_theme_constant_override("separation", 20)
+	success_box.add_child(success_buttons)
+
+	_victory_restart_button = _make_action_button("重新开始")
+	_victory_restart_button.name = "RestartButton"
+	_victory_restart_button.pressed.connect(_on_restart_pressed)
+	success_buttons.add_child(_victory_restart_button)
+
+	_victory_menu_button = _make_action_button("返回主菜单")
+	_victory_menu_button.name = "MenuButton"
+	_victory_menu_button.pressed.connect(_on_menu_pressed)
+	success_buttons.add_child(_victory_menu_button)
 
 
 func _place(control: Control, anchor_left: float, anchor_top: float, anchor_right: float, anchor_bottom: float, offsets: Rect2) -> void:
@@ -640,6 +760,19 @@ func _failure_panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.05, 0.07, 0.96)
 	style.border_color = Color(1.0, 0.42, 0.34, 0.72)
+	style.set_corner_radius_all(24)
+	style.set_border_width_all(2)
+	style.content_margin_left = 40.0
+	style.content_margin_right = 40.0
+	style.content_margin_top = 30.0
+	style.content_margin_bottom = 30.0
+	return style
+
+
+func _victory_panel_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.07, 0.06, 0.96)
+	style.border_color = Color(0.45, 0.95, 0.66, 0.78)
 	style.set_corner_radius_all(24)
 	style.set_border_width_all(2)
 	style.content_margin_left = 40.0

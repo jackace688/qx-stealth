@@ -10,6 +10,7 @@ const ACTIONS := {
 	"crouch_toggle": [KEY_C],
 	"sprint_toggle": [KEY_SHIFT],
 	"debug_toggle": [KEY_F3],
+	"quality_toggle": [KEY_F8],
 	"toggle_touch_ui": [KEY_F9],
 }
 

@@ -4,13 +4,44 @@
 
 ## 当前状态
 
-- 当前版本：**0.1 潜行核心**（阶段 4 已完成实现与验证，等待用户验收）
+- 当前版本：**0.1 潜行核心**（阶段 5 已完成实现与本地验证，等待用户验收；0.1 仅剩手机真机帧率与线上压缩体积实测待补）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）+ 边缘闪烁修复（墙体/箱子装饰 Trim 去共面、阴影参数入配置、2x MSAA 开启）+ 阶段 4（追击/搜索/返回/巡逻完整状态流转、近身持续 1 秒抓捕、任务失败界面、重新开始/返回主菜单、抓捕进度提示与调试信息；验证流程精简为单一冒烟测试）
-- 下一步：用户确认阶段 4 验收后，开始阶段 5（目标物品、撤离点、胜负界面、第一关画质高低档与完整通关）；0.2R 随机大地图/事件规划已写入 ROADMAP，未实现、不提前做
+- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）+ 边缘闪烁修复（墙体/箱子装饰 Trim 去共面、阴影参数入配置、2x MSAA 开启）+ 阶段 4（追击/搜索/返回/巡逻完整状态流转、近身持续 1 秒抓捕、任务失败界面、重新开始/返回主菜单、抓捕进度提示与调试信息；验证流程精简为单一冒烟测试）+ 阶段 5（目标物品“情报芯片”与拾取、撤离点与胜利界面、失败/重新开始/返回主菜单全流程、第一关“夜港货场”布置、4 盏暖/冷色点光源、雾与泛光、高/低画质切换并持久化、F8 切换、主菜单画质按钮、HUD 目标/画质信息；单一冒烟测试 57 项通过）
+- 下一步：用户验收阶段 5 及 0.1 总验收；手机真机帧率与触控完整流程需用户在手机上验收/实测（本机只能在无头 Chrome 做桌面验收）；0.2R 随机大地图/事件、难度分级均已在 ROADMAP 规划，暂未实现、不提前做
 
 ## 阶段记录
+
+### 2027-01-01 阶段 5（完成实现与本地验证，等待用户验收）
+
+本阶段只做阶段 5 范围（未实现 0.1 之后的随机地图、难度分级、道具等）：
+
+- 目标与撤离：
+  - `config/level_config.gd` 重构为“第一关：夜港货场”：24×18 米场地、9 段矮墙/箱桶/4 盏点光灯（暖黄、暖橙、青绿、蓝）、目标“情报芯片”位于 (-8.8, -5.8)、撤离点位于 (9.0, 6.6)；敌方路点保持 1 名 Knight 敌人；新增 `LAMPS`、雾与泛光/太阳/环境光参数。
+  - `scripts/game/target_item.gd`：晶体目标 + 地面光环 + 标签“情报芯片” + 点光；被拾取后隐藏并发出 `collected` 信号。
+  - `scripts/game/extraction_zone.gd`：撤离点底座/光环/四立柱/标签/点光；目标未取得时待机色，取得后切换为激活绿色高亮；`contains_point()` 以平面距离判定。
+  - `scripts/game/training_yard.gd`：程序化搭建第一关；每物理帧检测拾取（平面距离 ≤ 1.05 米）并用 HUD 目标文本切换“取得情报芯片 → 先取得情报芯片，再前往撤离点 / 前往撤离点”；持有目标且进入撤离点半径 1.35 米即胜利，冻结玩家输入与敌人物理、显示胜利界面；复用失败界面的 `restart_requested/menu_requested` 信号；敌人捕获仍走阶段 4 的失败流程。
+- 画质档位：
+  - 新增 `config/quality_config.gd`：高/低两档，键 `quality`，默认 `high`，持久化到 `user://settings.cfg` 的 `[video]`；`toggle_quality()/load_quality()/save_quality()/get_quality_label()`（“画质：高/低”）。
+  - 高画质：方向光实时阴影开启、环境泛光开启、雾开启、4 盏点光照亮场景；低画质：关闭方向光阴影与泛光（保留雾），点光/目标/撤离发光保留以维持可读性。按 F8 或主菜单“画质：高/低”按钮切换并持久化。
+  - `scripts/core/input_setup.gd` 增加 `quality_toggle`（F8）；`scripts/main.gd` / `scenes/main.tscn` 更新为阶段 5，并新增画质按钮（260×56，字体 24）；HUD 提示栏增加“F8 画质”。
+- 界面与字体：
+  - `scripts/ui/hud.gd`：主菜单/关卡状态文案更新；HUD 状态栏新增“目标：…”；调试面板新增“画质：高/低”；胜利遮罩 `SuccessOverlay`（“任务成功 / 已取得情报芯片并成功撤离 / 重新开始 / 返回主菜单”），与失败遮罩互斥；新增 `show_victory()/hide_victory()/is_victory_visible()`、目标/画质文本 getter/setter 与胜利按钮 getter。
+  - 字典重新裁剪：`tools/subset_font.py` 输出 616 字符 / 486 汉字，`assets/fonts/NotoSansSC-Subset.otf` 178,128 B。
+- 验证流程精简（按用户要求）：仅保留 `tools/smoke_test.gd` 一个轻量冒烟测试（删除旧 stage2/3 测试与 verify 脚本）；本阶段只在末尾做一次导出与一次线上验收。临时帧率探针 `tools/fps_probe.gd` 已删除，未入库。
+  - 冒烟测试改为阶段 5 全流程 57 项：主菜单标题/画质按钮、进入第一关、HUD 目标文本、F8 切换与持久化、高/低画质下阴影与泛光开关、未取得目标进撤离点不胜利、拾取目标、进入撤离点触发胜利（按钮/文本/输入禁用）、胜利后重新开始重置、被捕获失败回归、失败回主菜单。
+
+验证记录（本机 2027-01-01）：
+
+- `python tools/subset_font.py` → exit 0（616 字符 / 486 汉字 / 178,128 B）。
+- `godot --headless --path . --import` → exit 0。
+- `godot --headless --fixed-fps 60 --path . --script tools/smoke_test.gd` → `PASS=57 FAIL=0`、`SMOKE_OK`、exit 0。
+- Web 导出：清理 `build/web` 后 `--export-release "Web" build/web/index.html` → exit 0；`GODOT_THREADS_ENABLED=false`；9 个文件含 `licenses/` 合计 35,376,255 B（index.wasm 32,012,415、index.pck 3,026,268、index.js 282,807、index.html 5,441 等），未压缩 ≤ 40 MB。
+- 本地浏览器验收（Chrome 159 无头 + CDP，1280×720；本地 8770 端口，CDP 9238）：主菜单显示“阶段 5”、画质按钮高→低→高可点切换；点击开始进入“第一关：夜港货场”；F8 实测高/低画质切换（低画质阴影与泛光关闭）；拾取“情报芯片”后目标模型/标签消失、HUD 目标切换为“前往撤离点”；到达撤离点出现“任务成功 / 已取得情报芯片并成功撤离”遮罩与两个按钮；点击“返回主菜单”回到阶段 5 主菜单。控制台仅引擎/OpenGL 信息与无头环境 WebGL ReadPixels 提示，无脚本错误。
+- 本地截图（`build/`，不入库）：`stage5-menu.png`、`stage5-menu-low.png`、`stage5-menu-high.png`、`stage5-yard-high.png`、`stage5-yard-low.png`、`stage5-yard-high-2.png`、`stage5-target.png`、`stage5-target-2.png`、`stage5-target-3.png`、`stage5-victory-2.png`、`stage5-back-menu.png`；过程截图 `stage5-route-*.png`、`stage5-debug-pos.png`、`stage5-victory-debug.png`。
+- 帧率实测：真实渲染窗口（`Godot_v4.8-stable_win64_console.exe --path . --rendering-driver opengl3 --resolution 1280x720 --script tools/fps_probe.gd`，NVIDIA GeForce RTX 4060 Laptop GPU，Compatibility）第一关连续 5.00 秒 1000 帧，平均 200.0 帧/秒，高于电脑 60 帧目标。手机真机尚未实测（无设备），差距已记录在 ROADMAP；手机触控仅沿用阶段 2 的虚拟摇杆/按钮（Chrome 触屏模拟），本阶段新增的目标/撤离未在真机触控验证。
+  - 说明：无头 Chrome 在 SwiftShader 软件渲染下帧率较低且受主线程调度影响，仅用于功能验收，不作为性能结论。
+- 难度分级：用户 2027-01-01 提出“后期也可以搞难度分级，先记着”，已记录到 ROADMAP 0.5 待实现清单，本阶段未实现。
 
 ### 2027-01-01 阶段 4（完成，等待用户验收）
 
