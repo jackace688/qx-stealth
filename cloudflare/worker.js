@@ -29,6 +29,8 @@ export default {
     const upstream = await fetch(target.toString(), init);
     const headers = new Headers(upstream.headers);
     headers.delete("set-cookie");
+    // 开发阶段强制浏览器每次重新验证，避免旧版 index.js / index.pck 缓存造成"修了却还看到旧画面"。
+    headers.set("Cache-Control", "no-cache, must-revalidate");
 
     // 把返回给浏览器的重定向改写到本站路径，避免暴露 github.io 地址
     const location = headers.get("location");

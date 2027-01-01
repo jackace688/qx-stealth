@@ -36,3 +36,4 @@ npx --yes wrangler@latest deploy
 
 - 不要在 GitHub Pages 设置和 Worker 中同时绑定同一个自定义域名。更换方案时，先清空 GitHub Pages 的 Custom domain，再改 Worker 路由。
 - 修改源站地址或路径时，需要同时更新 `worker.js` 的 `ORIGIN` / `BASE_PATH` 以及 GitHub Pages 发布路径。
+- `worker.js` 会给响应加上 `Cache-Control: no-cache, must-revalidate`，浏览器每次加载都会向源站重新验证，新部署刷新页面即可生效（若此前已缓存旧版，需要先 Ctrl+F5 强制刷新一次）。
