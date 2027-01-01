@@ -28,10 +28,12 @@ var _current_anim_name := ""
 var _current_anim_state := "idle"
 var _moving := false
 var _debug_capsule: MeshInstance3D
+var _noise_timer := 0.0
 
 
 func _ready() -> void:
 	InputSetup.ensure_actions()
+	add_to_group("player")
 	collision_layer = Cfg.COLLISION_LAYER
 	collision_mask = Cfg.COLLISION_MASK
 	floor_snap_length = 0.2
@@ -75,6 +77,7 @@ func _physics_process(delta: float) -> void:
 		var target_yaw := atan2(world_dir.x, world_dir.z)
 		model.rotation.y = lerp_angle(model.rotation.y, target_yaw, clampf(Cfg.TURN_SPEED * delta, 0.0, 1.0))
 	_update_animation(false)
+	_update_noise_emission(delta)
 
 
 ## 摇杆/触屏输入优先；没有摇杆输入时读取键盘方向。
@@ -125,6 +128,19 @@ func _get_noise_radius() -> float:
 			return Cfg.SPRINT_NOISE_RADIUS
 		_:
 			return Cfg.WALK_NOISE_RADIUS
+
+
+## 移动时按固定间隔通过统一声音事件总线发出脚步噪音（奔跑半径最大）。
+func _update_noise_emission(delta: float) -> void:
+	var radius := _get_noise_radius()
+	if radius <= 0.0:
+		_noise_timer = 0.0
+		return
+	_noise_timer -= delta
+	if _noise_timer > 0.0:
+		return
+	_noise_timer = Cfg.NOISE_EMIT_INTERVAL
+	SoundEvents.emit_noise(global_position, radius, self)
 
 
 func _update_animation(force: bool) -> void:

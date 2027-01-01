@@ -22,6 +22,8 @@ const COLLISION_MASK := 1
 const WALK_NOISE_RADIUS := 3.0
 const SPRINT_NOISE_RADIUS := 5.5
 const CROUCH_NOISE_RADIUS := 1.2
+## 移动时每隔多少秒发出一次脚步声噪音事件（供敌人听觉使用）。
+const NOISE_EMIT_INTERVAL := 0.3
 
 ## 玩家动画库中的五个标准片段（见 tools/build_player_animations.gd）。
 const ANIM_LIBRARY_NAME := "stealth"

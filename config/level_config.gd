@@ -52,6 +52,23 @@ const BARRELS := [
 	{"pos": Vector3(6.9, 0.45, 4.4), "radius": 0.45, "height": 0.9, "color": Color(0.30, 0.42, 0.52)},
 ]
 
+## 阶段 3 测试用敌人：1 名巡逻兵。
+## position 为出生点；yaw_degrees 为初始朝向（0=+Z，90=+X）；patrol_points 为循环巡逻路点。
+## 路线绕开墙体与道具：南侧走廊 → 东侧 → 东侧南北向 → 东北角 → 回到起点。
+const ENEMY_SPAWNS := [
+	{
+		"position": Vector3(1.5, 0.02, 5.8),
+		"yaw_degrees": 90.0,
+		"patrol_points": [
+			Vector3(1.5, 0.0, 5.8),
+			Vector3(8.8, 0.0, 5.8),
+			Vector3(8.8, 0.0, 0.5),
+			Vector3(5.0, 0.0, 0.5),
+			Vector3(5.0, 0.0, 5.0),
+		],
+	},
+]
+
 const SUN_COLOR := Color(1.0, 0.93, 0.82, 1.0)
 const SUN_ENERGY := 1.15
 const SUN_ROTATION_DEGREES := Vector3(-55.0, -35.0, 0.0)

@@ -1,5 +1,6 @@
 extends CanvasLayer
-## 阶段 2 调试/触屏 HUD：状态文字、桌面键位提示、虚拟摇杆、蹲下/奔跑按钮、F3 调试面板。
+## 阶段 2/3 调试/触屏 HUD：状态文字、敌人警戒摘要、桌面键位提示、虚拟摇杆、
+## 蹲下/奔跑按钮、F3 调试面板（含敌人状态/警觉/视线与射线数）。
 ## 界面全部用脚本构建，字体使用项目内置的 Noto Sans SC 子集（新增文字后需重跑 tools/subset_font.py）。
 
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
@@ -15,6 +16,7 @@ const COLOR_DARK_TEXT := Color(0.03, 0.08, 0.11, 1.0)
 var _player: PlayerScript
 var _camera_rig: Node
 var _font: Font
+var _enemies: Array = []
 
 var _root: Control
 var _status_panel: PanelContainer
@@ -61,14 +63,16 @@ func _process(_delta: float) -> void:
 
 
 ## 由关卡根节点在场景就绪后调用。
-func setup(player: PlayerScript, camera_rig: Node) -> void:
+func setup(player: PlayerScript, camera_rig: Node, enemies: Array = []) -> void:
 	_player = player
 	_camera_rig = camera_rig
+	_enemies = enemies
 	if _player != null:
 		if not _player.move_mode_changed.is_connected(_on_move_mode_changed):
 			_player.move_mode_changed.connect(_on_move_mode_changed)
 		_sync_mode_buttons(_player.move_mode)
 		_player.set_debug_visible(_debug_visible)
+	_sync_enemy_debug_visibility()
 	_update_status_text()
 
 
@@ -77,6 +81,7 @@ func toggle_debug() -> void:
 	_debug_panel.visible = _debug_visible
 	if _player != null and is_instance_valid(_player):
 		_player.set_debug_visible(_debug_visible)
+	_sync_enemy_debug_visibility()
 	if _debug_visible:
 		_update_debug_text()
 
@@ -101,6 +106,10 @@ func is_debug_visible() -> bool:
 
 func get_status_text() -> String:
 	return _status_label.text if _status_label != null else ""
+
+
+func get_enemy_status_text() -> String:
+	return _enemy_status_text()
 
 
 func get_joystick() -> Control:
@@ -147,10 +156,11 @@ func _apply_touch_visibility() -> void:
 func _update_status_text() -> void:
 	if _player == null or _status_label == null or not is_instance_valid(_player):
 		return
-	_status_label.text = "移动模式：%s    动作：%s\n噪音：%s" % [
+	_status_label.text = "移动模式：%s    动作：%s\n噪音：%s\n敌人：%s" % [
 		_player.get_move_mode_name(),
 		_player.get_animation_state_name(),
 		_noise_text(_player.get_noise_radius()),
+		_enemy_status_text(),
 	]
 
 
@@ -169,14 +179,70 @@ func _update_debug_text() -> void:
 		return
 	var pos := _player.global_position
 	var speed := Vector2(_player.velocity.x, _player.velocity.z).length()
-	_debug_label.text = "调试面板（F3 关闭）\n" \
-		+ "状态：%s / %s\n" % [_player.get_move_mode_name(), _player.get_animation_state_name()] \
-		+ "动画资源：%s\n" % _player.get_current_animation_name() \
-		+ "位置：x %.2f   z %.2f   y %.2f\n" % [pos.x, pos.z, pos.y] \
-		+ "水平速度：%.2f m/s\n" % speed \
-		+ "碰撞胶囊：半径 %.2f · 高 %.2f · 显示中\n" % [Cfg.CAPSULE_RADIUS, Cfg.CAPSULE_HEIGHT] \
-		+ "噪音半径：%.1f 米\n" % _player.get_noise_radius() \
-		+ "触屏界面：%s" % ("显示" if _touch_layer_shown else "隐藏")
+	var text: String = "调试面板（F3 关闭）\n"
+	text += "状态：%s / %s\n" % [_player.get_move_mode_name(), _player.get_animation_state_name()]
+	text += "动画资源：%s\n" % _player.get_current_animation_name()
+	text += "位置：x %.2f   z %.2f   y %.2f\n" % [pos.x, pos.z, pos.y]
+	text += "水平速度：%.2f m/s\n" % speed
+	text += "碰撞胶囊：半径 %.2f · 高 %.2f · 显示中\n" % [Cfg.CAPSULE_RADIUS, Cfg.CAPSULE_HEIGHT]
+	text += "噪音半径：%.1f 米\n" % _player.get_noise_radius()
+	text += "触屏界面：%s\n" % ("显示" if _touch_layer_shown else "隐藏")
+	text += "全局警戒：%d%%   发现敌人：%d\n" % [
+		int(round(AlertManager.get_global_alert() * 100.0)),
+		AlertManager.get_discovered_count(),
+	]
+	text += _enemy_debug_text()
+	_debug_label.text = text
+
+
+func _enemy_status_text() -> String:
+	var best: Node = null
+	var best_alert := -1.0
+	for enemy in _enemies:
+		if enemy == null or not is_instance_valid(enemy) or not enemy.has_method("get_alert_ratio"):
+			continue
+		var value: float = float(enemy.call("get_alert_ratio"))
+		if value > best_alert:
+			best_alert = value
+			best = enemy
+	if best == null:
+		return "无"
+	return "%s   警觉 %d%%" % [
+		String(best.call("get_state_name")),
+		int(round(best_alert * 100.0)),
+	]
+
+
+func _enemy_debug_text() -> String:
+	if _enemies.is_empty():
+		return "敌人：无"
+	var text: String = ""
+	var index := 0
+	for enemy in _enemies:
+		if enemy == null or not is_instance_valid(enemy) or not enemy.has_method("get_state_name"):
+			continue
+		index += 1
+		text += "敌人%d：%s   警觉 %d%%\n" % [
+			index,
+			String(enemy.call("get_state_name")),
+			int(enemy.call("get_alert_percent")),
+		]
+		text += "  距离：%.2f 米 · 视线：%s · 射线：%d 条\n" % [
+			float(enemy.call("get_distance_to_player")),
+			String(enemy.call("get_vision_status_text")),
+			int(enemy.call("get_debug_ray_count")),
+		]
+	if index == 0:
+		return "敌人：无"
+	return text
+
+
+func _sync_enemy_debug_visibility() -> void:
+	for enemy in _enemies:
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		if enemy.has_method("set_debug_visible"):
+			enemy.call("set_debug_visible", _debug_visible)
 
 
 func _on_move_mode_changed(mode: int) -> void:
@@ -219,7 +285,7 @@ func _build_ui() -> void:
 	top_bar.name = "TopBar"
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(top_bar)
-	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 104.0))
+	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 140.0))
 
 	_status_panel = PanelContainer.new()
 	_status_panel.name = "StatusPanel"
@@ -243,7 +309,7 @@ func _build_ui() -> void:
 	_debug_label.custom_minimum_size = Vector2(470.0, 0.0)
 	_debug_panel.add_child(_debug_label)
 	_root.add_child(_debug_panel)
-	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 250.0))
+	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 400.0))
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(

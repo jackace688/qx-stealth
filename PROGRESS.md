@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 当前版本：**0.1 潜行核心**（阶段 2 已完成，等待用户验收）
+- 当前版本：**0.1 潜行核心**（阶段 3 已完成，等待用户验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证
-- 下一步：用户确认阶段 2 验收后，开始阶段 3（1 种巡逻敌人、地面视野显示、警觉条与调试视线）
+- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）
+- 下一步：用户确认阶段 3 验收后，开始阶段 4（追击、搜索、返回与被抓）
 
 ## 阶段记录
 
@@ -57,6 +57,28 @@
 - 维护说明见 `cloudflare/README.md`；`cloudflare/.wrangler/` 为本地状态，已加入 `.gitignore`，不入库。
 - 访问入口明确：正式入口 `https://ikun-god.ccwu.cc/`；备用调试入口 `https://qx-stealth-proxy.jackace688.workers.dev/`；源站 `https://jackace688.github.io/qx-stealth/`。Cloudflare 当前只做 Worker 反向代理（不是 Cloudflare Pages），不存在 25 MiB 单文件限制；实际限制来自 GitHub（git 单文件 ≤ 100 MiB，Pages 站点约 1 GB、软带宽约 100 GB/月）。当前最大文件 index.wasm 为 32,012,415 B。
 - 中国大陆访问评估（2027-01-01）：三个入口均为境外服务，无稳定免费保证。本机直连测试（可能受本机网络环境影响）workers.dev 连接失败、被解析到异常 IP；自定义域名与 github.io 返回 200。自定义域名走 Cloudflare 免费版（非中国网络），是当前相对可用的入口；面向中国大陆用户仍需用多地手机网络实测，稳定方案需国内备案节点。
+
+### 2027-01-01 阶段 3（完成，等待用户验收）
+
+本阶段新增/修改（只做阶段 3 范围；未实现追击/搜索/返回/被抓、目标物品、撤离点、胜负界面、画质档位等后续内容）：
+
+- 敌人：新增 `scripts/enemy/enemy.gd` + `scenes/enemy/enemy.tscn`，模型为 KayKit Knight（CC0，来源与许可证见 `CREDITS.md`；隐藏 7 个武器/盾牌网格），复用 `stealth/*` 动画库。按 `config/level_config.gd` 的 `ENEMY_SPAWNS` 生成 1 名敌人，5 个路点循环巡逻（速度 1.55 m/s、路点等待 0.9 秒）；起疑时面向玩家/调查点并以 2.1 m/s 前往调查噪音点（3.5 秒调查时间）；发现后只面向玩家，**本阶段不追击、不抓捕**。
+- 视线：`config/enemy_config.gd` 集中配置距离 7.5 米、前向半角 35°、29 条射线（28 扇区 + 中心）；从敌人眼高 1.35 米向玩家 1.0 米高度做物理射线（图层 1，排除双方），墙/箱子/油桶可遮挡；调试模式显示 29 条视线射线与敌人碰撞胶囊。
+- 警觉条：起疑阈值 0.35、发现阈值 1.0、发现降回起疑 0.65、起疑降回巡逻 0.06。视野内按距离 1.5~7.5 米在 0.5~2.5 秒内充满（蹲下 ×0.55），实测近距 0.500 秒、远距 2.500 秒、蹲下近距 0.883 秒；离开视线按 0.22/秒衰减（实测 1 秒约降至 0.780）。敌人头顶显示警觉条与 `?` / `!` 图标，HUD 同步显示“敌人：状态 警觉 NN%”。
+- 视野可视化：敌人地面视野扇（MeshInstance3D + 顶点色，随状态 青/黄/红），每 0.08 秒用物理射线截断，被墙/道具遮挡的部分不会画出；发现时扇形变红、头顶显示 `!`，起疑时变黄并显示 `?`。
+- 脚步声与噪音：新增 autoload `SoundEvents`（`scripts/core/sound_events.gd`，信号 `noise_emitted(position, radius, source)`），玩家移动每 0.3 秒发出一次噪音事件（蹲 1.2 米 / 走 3.0 米 / 跑 5.5 米）；敌人在听力半径内听到后忽略视线，警觉至少抬到 0.75 并前往调查点；奔跑更容易引敌。
+- 全局警戒：新增 autoload `AlertManager`（`scripts/core/alert_manager.gd`），敌人注册/反注册，提供全局最高警觉与发现敌人数，F3 调试面板显示（“全局警戒：NN% 发现敌人：N” + 每个敌人的状态/警觉/距离/视线状态/射线数）。
+- 字体与界面：重新运行 `tools/subset_font.py`（含阶段 3 新增中文），`assets/fonts/NotoSansSC-Subset.otf` 为 162,104 B；主菜单标题改为“潜行 · 0.1 原型 / 阶段 3”，状态文案“阶段 3：巡逻敌人 · 视野 · 警觉条”。
+- 清理：临时检查脚本 `tools/inspect_knight.gd` 已删除；保留 `tools/build_player_animations.gd`、`tools/verify_player_animations.gd`、`tools/stage2_test.gd`、`tools/stage3_test.gd`、`tools/smoke_test.gd`。
+
+验证记录（本机 2027-01-01）：
+
+- `godot --headless --path . --import` → exit 0；`godot --headless --quit-after 5` 正常退出。
+- `tools/smoke_test.gd` → `SMOKE_OK`；`tools/stage2_test.gd` → `PASS=80 FAIL=0`、`STAGE2_OK`；`tools/stage3_test.gd` → `PASS=66 FAIL=0`、`STAGE3_OK`（近距满警觉帧=30 / 0.500 秒，远距约 2.500 秒，蹲下近距帧=53 / 0.883 秒，离开视线衰减、墙后/角度外不涨、噪音调查、F3 调试射线、全局警戒与 HUD 均通过）；`tools/verify_player_animations.gd` → exit 0。
+- Web 导出：`--export-release "Web" build/web/index.html` → exit 0；未压缩总计 35,328,363 B（index.wasm 32,012,415、index.pck 2,978,376、index.js 282,807、index.html 5,441 等），满足 ≤ 40 MB；`GODOT_THREADS_ENABLED=false` 沿用之前配置；许可证复制到 `build/web/licenses/`。
+- 浏览器实测（Chrome 159 无头 + CDP，1280×720，本地 `python -m http.server` 服务 `build/web`）：从阶段 3 主菜单点击“开始”进入训练场；巡逻时 HUD 显示“敌人：巡逻 警觉 0%”，Knight 地面视野扇为青色；玩家走到 (4.25, 1.08) 附近、敌人行至 C→D 路段时触发发现（HUD“敌人：发现！ 警觉 100%”，扇形变红，头顶 `!`）；绕到矮墙后脱离视线约 2 秒后衰减至 34%，显示“起疑 ?”与黄色扇形；F3 调试面板显示 29 条射线、位置、距离与“视线：遮挡/可见”，调试射线与碰撞胶囊可见；页面控制台仅 Godot/OpenGL 版本信息，无脚本报错（无头环境 WebGL ReadPixels 为性能提示）。
+- 验收截图（本地 `build/`，不入库）：`stage3-browser-menu.png`、`stage3-browser-patrol.png`、`stage3-browser-patrol-2.png`、`stage3-browser-suspicious.png`（起疑 34%）、`stage3-browser-suspicious-debug.png`（起疑 52% + 调试射线/面板）、`stage3-browser-discovered.png`（发现 100%）、`stage3-browser-discovered-debug.png`（发现 100% + 调试射线/面板）；旧记录 `stage3-yard.png`、`stage3-t12.8.png` 等。
+- 说明/限制：本阶段是测试场地数值，敌人在发现后只是面向玩家，尚未接入阶段 4 的追击/搜索/返回与 1 秒抓捕；未新增触控按钮（沿用阶段 2 摇杆/蹲下/奔跑）；线上部署与线上验收待提交推送后补记。
 
 ### 2027-01-01 阶段 2（完成，等待用户验收）
 

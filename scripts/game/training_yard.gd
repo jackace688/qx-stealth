@@ -1,12 +1,13 @@
 extends Node3D
-## 阶段 2 测试场地：按 config/level_config.gd 生成地面、墙、箱子、油桶、灯光与玩家/相机/HUD。
-## 碰撞、模型和动画全部复用工程已有资源；所有可调数值集中在 config/*.gd。
+## 阶段 2/3 测试场地：按 config/level_config.gd 生成地面、墙、箱子、油桶、灯光、
+## 玩家/相机/HUD 与巡逻敌人。所有可调数值集中在 config/*.gd。
 
 const Cfg = preload("res://config/level_config.gd")
 const InputSetup = preload("res://scripts/core/input_setup.gd")
 const PlayerScript = preload("res://scripts/player/player.gd")
 const CameraRigScript = preload("res://scripts/game/iso_camera_rig.gd")
 const HudScript = preload("res://scripts/ui/hud.gd")
+const EnemyScene = preload("res://scenes/enemy/enemy.tscn")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
 
@@ -15,16 +16,19 @@ const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
 @onready var hud: HudScript = $HUD
 
 var _materials := {}
+var _enemies: Array = []
 
 
 func _ready() -> void:
 	InputSetup.ensure_actions()
+	AlertManager.clear()
 	_build_environment()
 	_build_ground()
 	_build_walls()
 	_build_props()
 	_place_player()
-	hud.setup(player, camera_rig)
+	_spawn_enemies()
+	hud.setup(player, camera_rig, _enemies)
 	_apply_cmdline_options()
 
 
@@ -241,6 +245,27 @@ func _add_barrel(parent: Node3D, prop_name: String, center: Vector3, radius: flo
 func _place_player() -> void:
 	player.place_at(Cfg.PLAYER_SPAWN, Cfg.PLAYER_INITIAL_YAW_DEGREES)
 	camera_rig.snap_to_target()
+
+
+func _spawn_enemies() -> void:
+	var enemies_root := Node3D.new()
+	enemies_root.name = "Enemies"
+	add_child(enemies_root)
+	for i in Cfg.ENEMY_SPAWNS.size():
+		var spawn_data: Dictionary = Cfg.ENEMY_SPAWNS[i]
+		if not spawn_data.has("position") or not spawn_data.has("patrol_points"):
+			continue
+		var enemy: Node = EnemyScene.instantiate()
+		enemies_root.add_child(enemy)
+		var start_pos: Vector3 = spawn_data["position"]
+		var start_yaw: float = float(spawn_data.get("yaw_degrees", 0.0))
+		var patrol: Array = spawn_data["patrol_points"]
+		enemy.call("configure", start_pos, start_yaw, patrol, player)
+		_enemies.append(enemy)
+
+
+func get_enemies() -> Array:
+	return _enemies
 
 
 func _get_material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:
