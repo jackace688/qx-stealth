@@ -4,13 +4,40 @@
 
 ## 当前状态
 
-- 当前版本：**0.2R 随机大地图与事件**（在 0.2 三关与躲藏柜、石子基础上新增程序化随机大地图；已推送并完成本地/线上打开检查，等待用户试玩反馈）
+- 当前版本：**0.3 通缉星级（先 3 星）**（在 0.2/0.2R 基础上新增通缉星级、升星、脱离视线倒计时消星、躲藏加速、2★/3★ 共享搜索；已提交推送并导出 Web，等待用户试玩验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）+ 边缘闪烁修复（墙体/箱子装饰 Trim 去共面、阴影参数入配置、2x MSAA 开启）+ 阶段 4（追击/搜索/返回/巡逻完整状态流转、近身持续 1 秒抓捕、任务失败界面、重新开始/返回主菜单、抓捕进度提示与调试信息；验证流程精简为单一冒烟测试）+ 阶段 5（目标物品“情报芯片”与拾取、撤离点与胜利界面、失败/重新开始/返回主菜单全流程、第一关“夜港货场”布置、4 盏暖/冷色点光源、雾与泛光、高/低画质切换并持久化、F8 切换、主菜单画质按钮、HUD 目标/画质信息；单一冒烟测试 57 项通过；用户已验收）+ 0.2 潜行深度（躲藏柜、扔石子引敌、第二关“雨夜仓库”与第三关“地下金库”共 3 关、关卡切换与下一关、触屏互动/扔石子按钮、石子拾取/上限/冷却；单一冒烟测试 41 项通过）+ 0.2R 随机大地图与事件（数据驱动房间模板、程序化拼装与连通性校验、门洞/走廊、随机目标/物资/事件、种子复跑与换图；本轮按用户要求不运行冒烟测试）
-- 下一步：用户试玩 0.2R 并反馈问题；0.3 通缉星级、0.4 道具与武器、0.5 打磨（含难度分级）按 ROADMAP 待开发，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
+- 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（本轮实现；详细记录见下方 0.3 段）
+- 下一步：用户试玩 0.3 并反馈问题；0.4 道具与武器、0.5 打磨（含难度分级、模型贴图、5 星大规模追捕扩展）按 ROADMAP 待开发，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-01 0.3 通缉星级（已实现、已导出，待用户试玩验收）
+
+- 范围：按用户确认先实现 1–3 星通缉；5 星的大规模追捕/增援/封锁与换装玩法留到以后（换装仅预留加速接口）；不实现 0.4+、难度分级。按用户“不要自己反复冒烟测试”的要求，本轮只做导入、无界面启动与 Web 导出/线上打开检查。
+- 新增配置 `config/wanted_config.gd`：
+  - 星级上限 3；各星级消星倒计时 10 / 18 / 28 秒；持续追捕 4 秒或再次进入追击升星；共享目击位置最小移动 0.35 米。
+  - 2/3 星搜索倍率（下标 = 星级-1）：搜索时长 ×1.0/1.6/2.4，扫描半角 ×1.0/1.35/1.7，扫描速度 ×1.0/1.15/1.3。
+  - 消星加速：躲藏柜 ×2.0、换装 ×2.0（换装接口预留、未启用）；HUD 星星颜色、闪烁间隔 0.3 秒等显示参数。
+- 通缉逻辑 `scripts/core/alert_manager.gd`：
+  - 新增 `wanted_level_changed`、`wanted_countdown_changed`、`shared_search_broadcast` 信号；`update_wanted(delta, player_node)` 每物理帧由 `training_yard.gd` 调用（失败/胜利后不调用，失败不进入消星）。
+  - 1★：任意敌人进入追击（`is_chasing()`）时亮起；只有看见/追击玩家的敌人参与，不召唤其他敌人。
+  - 升星：已有星级时，新的追击（`newly_chasing`）或连续追捕达到 4 秒且升级未被抑制 → +1 星（最高 3 星）。消星倒计时期间再次被看到时取消倒计时、恢复原星级并重置计时，同时本次恢复不立即升星（`_escalation_armed=false`），直到下一次倒计时开始再恢复升星资格。
+  - 2★：正在搜索（SEARCH）的敌人共享最后目击点并刷新搜索；3★：其余未被追击/发现的敌人也通过 `order_search(..., true)` 转入搜索，全部为现有敌人，不刷增援、不封撤离点。
+  - 消星：没有任何敌人能看到玩家时开始/继续倒计时；玩家在躲藏柜内（`player.is_hidden()`）速度 ×2，换装激活（`set_outfit_active`）也 ×2；倒计时归零清除通缉。4★/5★ 未扩展。
+  - 提供 `get_wanted_level/get_max_wanted_level/is_wanted_countdown_active/get_wanted_countdown_remaining/get_countdown_seconds_for/get_shared_last_seen/has_shared_last_seen/set_outfit_active` 等接口与搜索倍率 getter。
+- 敌人 `scripts/enemy/enemy.gd`：
+  - SEARCH 进入时若通缉 ≥2 且有共享目击点，则以 `AlertManager.get_shared_last_seen()` 为搜索中心；搜索时长、扫描半角、扫描速度按通缉倍率（`_get_search_duration/_get_search_scan_half_angle/_get_search_scan_speed`）；新增 `_apply_search_center()`，噪音在 SEARCH 状态改为重置到噪音点；新增 `order_search(shared_position, force_start)`：2★ 只刷新正在搜索的敌人，3★ 令 PATROL/SUSPICIOUS/SEARCH/RETURN 等非敌对敌人强制进入 SEARCH；DISCOVERED/CHASE 不受影响。
+- HUD `scripts/ui/hud.gd`：
+  - 顶部居中新增 `WantedPanel`（“通缉 ★★☆ 倒计时/追捕中”），仅在通缉 >0 时显示；倒计时中星星按 `BLINK_INTERVAL=0.3s` 在橙亮/橙暗间闪烁并显示剩余 `%.1f 秒`，否则显示“追捕中”；面板为 `mouse_filter=IGNORE`，触屏/键鼠不受遮挡。
+  - 抓捕进度面板下移到 y=80 避免与通缉面板重叠；调试面板新增“通缉：★☆☆ (n/3 星) 倒计时/追捕中”行。
+- 其他：`scripts/game/training_yard.gd` 的 `_physics_process(delta)` 在非失败/胜利时调用 `AlertManager.update_wanted(delta, player)`；`scripts/main.gd` 状态文案改为“阶段 0.3：通缉星级 · 搜索与消星 · 躲藏加速”；`scenes/main.tscn` 标题改为“潜行 · 0.3 通缉星级”。
+- 字体与检查（最小检查）：
+  - `python tools/subset_font.py` → exit 0，698 字符 / 566 汉字，`assets/fonts/NotoSansSC-Subset.otf` 196,508 B。
+  - `godot --headless --path . --import` → exit 0；`godot --headless --path . res://scenes/game/training_yard.tscn --quit-after 3` → exit 0，无运行报错。
+  - 未运行冒烟测试或自动通缉流程演示；通缉升星、2★/3★ 共享搜索、倒计时消星、躲藏加速与重新被看到恢复由用户试玩验收。
+  - Web 导出：清理 `build/web` 后 `--export-release "Web" build/web/index.html` → exit 0；`GODOT_THREADS_ENABLED=false`；12 个文件含 `licenses/` 合计 35,487,523 B（index.wasm 32,012,415、index.pck 3,130,796、index.js 282,807、index.html 5,441 等），未压缩 ≤ 40 MB；已复制许可证。
+  - 提交与线上验收：待在推送后补充（见下文更新）。
 
 ### 2027-01-01 0.2R 随机大地图与事件（已实现、已导出，待用户试玩）
 

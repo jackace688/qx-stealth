@@ -462,11 +462,10 @@ func _enter_state(new_state: int) -> void:
 			_set_alert_value(1.0)
 			_chase_lost_timer = 0.0
 		State.SEARCH:
-			_search_timer = Cfg.SEARCH_DURATION_SECONDS
-			_search_elapsed = 0.0
-			_search_arrived = false
-			_search_center = _last_seen_position if _has_last_seen else global_position
-			_search_center_yaw = _yaw_to(_search_center)
+			var center: Vector3 = _last_seen_position if _has_last_seen else global_position
+			if AlertManager.get_wanted_level() >= 2 and AlertManager.has_shared_last_seen():
+				center = AlertManager.get_shared_last_seen()
+			_apply_search_center(center)
 		State.RETURN:
 			_return_patrol_index = _find_nearest_patrol_point_index()
 			if not _patrol_points.is_empty():
@@ -507,11 +506,7 @@ func _on_noise_emitted(noise_position: Vector3, radius: float, source: Node) -> 
 	if flat.length() > radius:
 		return
 	if state == State.SEARCH:
-		_search_center = Vector3(noise_position.x, global_position.y, noise_position.z)
-		_search_center_yaw = _yaw_to(_search_center)
-		_search_arrived = false
-		_search_elapsed = 0.0
-		_search_timer = Cfg.SEARCH_DURATION_SECONDS
+		_apply_search_center(noise_position)
 		_investigate_active = false
 		return
 	_investigate_active = true
@@ -528,6 +523,43 @@ func _yaw_to(target_position: Vector3) -> float:
 	if flat.length_squared() < 0.0001:
 		return _facing_yaw
 	return atan2(flat.x, flat.z)
+
+
+func _get_search_duration() -> float:
+	return Cfg.SEARCH_DURATION_SECONDS * AlertManager.get_search_duration_multiplier()
+
+
+func _get_search_scan_half_angle() -> float:
+	return Cfg.SEARCH_SCAN_HALF_ANGLE_DEGREES * AlertManager.get_search_scan_half_angle_multiplier()
+
+
+func _get_search_scan_speed() -> float:
+	return Cfg.SEARCH_SCAN_SPEED_DEGREES * AlertManager.get_search_scan_speed_multiplier()
+
+
+func _apply_search_center(center_position: Vector3) -> void:
+	_last_seen_position = Vector3(center_position.x, global_position.y, center_position.z)
+	_has_last_seen = true
+	_search_center = _last_seen_position
+	_search_center_yaw = _yaw_to(_search_center)
+	_search_arrived = false
+	_search_elapsed = 0.0
+	_search_timer = _get_search_duration()
+
+
+## 通缉 2/3 星时由 AlertManager 调用：2 星让正在搜索的敌人共享目击点，3 星让其余敌人也前往搜索。
+func order_search(shared_position: Vector3, force_start: bool = false) -> void:
+	if state == State.CHASE or state == State.DISCOVERED:
+		return
+	if state == State.SEARCH:
+		_apply_search_center(shared_position)
+		return
+	if not force_start:
+		return
+	_investigate_active = false
+	_last_seen_position = Vector3(shared_position.x, global_position.y, shared_position.z)
+	_has_last_seen = true
+	_enter_state(State.SEARCH)
 
 
 func _update_movement(delta: float) -> void:
@@ -562,7 +594,7 @@ func _update_movement(delta: float) -> void:
 				move_speed = Cfg.SEARCH_SPEED
 				target_facing = atan2(desired_dir.x, desired_dir.z)
 		else:
-			target_facing = _search_center_yaw + deg_to_rad(Cfg.SEARCH_SCAN_HALF_ANGLE_DEGREES) * sin(_search_elapsed * deg_to_rad(Cfg.SEARCH_SCAN_SPEED_DEGREES))
+			target_facing = _search_center_yaw + deg_to_rad(_get_search_scan_half_angle()) * sin(_search_elapsed * deg_to_rad(_get_search_scan_speed()))
 	elif state == State.RETURN:
 		var to_return: Vector3 = _return_target - global_position
 		to_return.y = 0.0

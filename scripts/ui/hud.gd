@@ -14,6 +14,7 @@ const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 const JOYSTICK_SCRIPT := preload("res://scripts/ui/virtual_joystick.gd")
 const PlayerScript := preload("res://scripts/player/player.gd")
 const Cfg := preload("res://config/movement_config.gd")
+const WantedCfg := preload("res://config/wanted_config.gd")
 
 const COLOR_TEXT := Color(0.93, 0.97, 1.0, 1.0)
 const COLOR_MUTED := Color(0.72, 0.82, 0.90, 0.92)
@@ -47,6 +48,9 @@ var _victory_restart_button: Button
 var _victory_menu_button: Button
 var _next_level_button: Button
 var _victory_message: Label
+var _wanted_panel: PanelContainer
+var _wanted_stars_label: Label
+var _wanted_timer_label: Label
 
 var _debug_visible := false
 var _failure_visible := false
@@ -57,6 +61,8 @@ var _level_text := "第一关：夜港货场"
 var _debug_extra_text := ""
 var _force_touch_mode := -1  # -1 自动(按触摸屏能力)，0 强制隐藏，1 强制显示
 var _touch_layer_shown := false
+var _wanted_blink_timer := 0.0
+var _wanted_blink_on := true
 
 
 func _ready() -> void:
@@ -78,13 +84,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
 	_update_status_text()
 	if _debug_visible:
 		_update_debug_text()
 	_update_capture_ui()
+	_update_wanted_ui(delta)
 	_apply_touch_visibility()
 	_update_touch_buttons()
 
@@ -304,6 +311,37 @@ func _update_capture_ui() -> void:
 		_capture_bar.value = clampf(progress * 100.0, 0.0, 100.0)
 
 
+func _update_wanted_ui(delta: float) -> void:
+	if _wanted_panel == null:
+		return
+	var level := AlertManager.get_wanted_level()
+	if level <= 0:
+		_wanted_panel.visible = false
+		_wanted_blink_timer = 0.0
+		_wanted_blink_on = true
+		return
+	_wanted_panel.visible = true
+	var stars := ""
+	for i in range(WantedCfg.MAX_STARS):
+		stars += WantedCfg.STAR_FULL if i < level else WantedCfg.STAR_EMPTY
+	_wanted_stars_label.text = stars
+	if AlertManager.is_wanted_countdown_active():
+		_wanted_blink_timer += delta
+		if _wanted_blink_timer >= WantedCfg.BLINK_INTERVAL:
+			_wanted_blink_timer -= WantedCfg.BLINK_INTERVAL
+			_wanted_blink_on = not _wanted_blink_on
+		var star_color: Color = WantedCfg.COLOR_STAR_COUNTDOWN if _wanted_blink_on else WantedCfg.COLOR_STAR_COUNTDOWN_DIM
+		_wanted_stars_label.add_theme_color_override("font_color", star_color)
+		_wanted_timer_label.text = "%.1f 秒" % maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
+		_wanted_timer_label.add_theme_color_override("font_color", WantedCfg.COLOR_COUNTDOWN_TEXT)
+	else:
+		_wanted_blink_timer = 0.0
+		_wanted_blink_on = true
+		_wanted_stars_label.add_theme_color_override("font_color", WantedCfg.COLOR_STAR)
+		_wanted_timer_label.text = "追捕中"
+		_wanted_timer_label.add_theme_color_override("font_color", WantedCfg.COLOR_STAR)
+
+
 func _update_touch_buttons() -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
@@ -395,6 +433,17 @@ func _update_debug_text() -> void:
 	text += "噪音半径：%.1f 米\n" % _player.get_noise_radius()
 	text += "触屏界面：%s\n" % ("显示" if _touch_layer_shown else "隐藏")
 	text += "%s\n" % _quality_text
+	var wanted_level := AlertManager.get_wanted_level()
+	var wanted_stars := ""
+	for i in range(WantedCfg.MAX_STARS):
+		wanted_stars += WantedCfg.STAR_FULL if i < wanted_level else WantedCfg.STAR_EMPTY
+	var wanted_line: String = "通缉：%s (%d/%d 星)" % [wanted_stars, wanted_level, WantedCfg.MAX_STARS]
+	if wanted_level > 0:
+		if AlertManager.is_wanted_countdown_active():
+			wanted_line += "   倒计时 %.1f 秒" % maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
+		else:
+			wanted_line += "   追捕中"
+	text += wanted_line + "\n"
 	if _debug_extra_text != "":
 		text += _debug_extra_text + "\n"
 	text += "全局警戒：%d%%   发现敌人：%d\n" % [
@@ -569,8 +618,31 @@ func _build_ui() -> void:
 	_capture_bar.add_theme_stylebox_override("fill", _capture_bar_style(true))
 	capture_box.add_child(_capture_bar)
 	_root.add_child(_capture_panel)
-	_place(_capture_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 18.0, 460.0, 96.0))
+	_place(_capture_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 80.0, 460.0, 96.0))
 	_capture_panel.visible = false
+
+	# 顶部居中：通缉星级与消星倒计时
+	_wanted_panel = PanelContainer.new()
+	_wanted_panel.name = "WantedPanel"
+	_wanted_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wanted_panel.add_theme_stylebox_override("panel", _panel_style())
+	var wanted_box := HBoxContainer.new()
+	wanted_box.name = "WantedBox"
+	wanted_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	wanted_box.add_theme_constant_override("separation", 10)
+	_wanted_panel.add_child(wanted_box)
+	var wanted_title := _make_label("通缉", 22, COLOR_TEXT)
+	wanted_title.name = "WantedTitle"
+	wanted_box.add_child(wanted_title)
+	_wanted_stars_label = _make_label("", 28, WantedCfg.COLOR_STAR)
+	_wanted_stars_label.name = "WantedStars"
+	wanted_box.add_child(_wanted_stars_label)
+	_wanted_timer_label = _make_label("", 22, COLOR_MUTED)
+	_wanted_timer_label.name = "WantedTimer"
+	wanted_box.add_child(_wanted_timer_label)
+	_root.add_child(_wanted_panel)
+	_place(_wanted_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-160.0, 18.0, 320.0, 52.0))
+	_wanted_panel.visible = false
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(

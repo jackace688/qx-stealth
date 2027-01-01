@@ -100,9 +100,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_quality()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if _game_over or _victory or _target_item == null or _extraction == null:
 		return
+	AlertManager.update_wanted(delta, player)
 	_update_stone_pickups()
 	if not bool(_target_item.call("is_collected")):
 		if _flat_distance(player.global_position, _target_item.global_position) <= _target_pickup_radius:
