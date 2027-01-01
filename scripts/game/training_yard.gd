@@ -504,13 +504,9 @@ func _build_walls() -> void:
 	walls.name = "Walls"
 	add_child(walls)
 	var outer_walls: Array = _level.get("outer_walls", Cfg.OUTER_WALLS)
-	for i in outer_walls.size():
-		var data: Dictionary = outer_walls[i]
-		_add_box_wall(walls, "OuterWall_%d" % i, data["pos"], data["size"], Cfg.OUTER_WALL_COLOR, true)
 	var inner_walls: Array = _level.get("inner_walls", [])
-	for i in inner_walls.size():
-		var data: Dictionary = inner_walls[i]
-		_add_box_wall(walls, "InnerWall_%d" % i, data["pos"], data["size"], Cfg.INNER_WALL_COLOR, false)
+	_build_merged_walls(walls, "OuterWalls", outer_walls, Cfg.OUTER_WALL_COLOR, true)
+	_build_merged_walls(walls, "InnerWalls", inner_walls, Cfg.INNER_WALL_COLOR, false)
 	var doorways: Array = _level.get("doorways", [])
 	if not doorways.is_empty():
 		var doorway_root := Node3D.new()
@@ -518,6 +514,136 @@ func _build_walls() -> void:
 		add_child(doorway_root)
 		for i in doorways.size():
 			_add_doorway(doorway_root, "Doorway_%d" % i, doorways[i])
+
+
+func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, color: Color, outer: bool) -> void:
+	if wall_list.is_empty():
+		return
+	var by_height: Dictionary = {}
+	for wall_v in wall_list:
+		var wall: Dictionary = wall_v
+		var wall_size: Vector3 = wall["size"]
+		var height_key: int = int(round(float(wall_size.y) * 1000.0))
+		if not by_height.has(height_key):
+			by_height[height_key] = []
+		var group: Array = by_height[height_key]
+		group.append(wall)
+		by_height[height_key] = group
+	var group_index: int = 0
+	for height_key in by_height.keys():
+		var wall_group: Array = by_height[height_key]
+		var height: float = float(height_key) / 1000.0
+		var body := StaticBody3D.new()
+		body.name = "%s_%d" % [group_name, group_index]
+		body.collision_layer = 1
+		body.collision_mask = 1
+		parent.add_child(body)
+		var rects: Array = []
+		for i in range(wall_group.size()):
+			var wall: Dictionary = wall_group[i]
+			var center: Vector3 = wall["pos"]
+			var wall_size: Vector3 = wall["size"]
+			rects.append({
+				"x0": center.x - wall_size.x * 0.5,
+				"x1": center.x + wall_size.x * 0.5,
+				"z0": center.z - wall_size.z * 0.5,
+				"z1": center.z + wall_size.z * 0.5,
+			})
+			var collision := CollisionShape3D.new()
+			collision.name = "Collision_%d" % i
+			collision.position = center
+			var shape := BoxShape3D.new()
+			shape.size = wall_size
+			collision.shape = shape
+			body.add_child(collision)
+		var merged_mesh := _build_merged_wall_mesh(rects, height, color, outer)
+		if merged_mesh != null:
+			var mesh_instance := MeshInstance3D.new()
+			mesh_instance.name = "Mesh"
+			mesh_instance.mesh = merged_mesh
+			body.add_child(mesh_instance)
+		group_index += 1
+
+
+func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: bool) -> ArrayMesh:
+	if rects.is_empty():
+		return null
+	var x_values: Array[float] = []
+	var z_values: Array[float] = []
+	for rect_v in rects:
+		var rect: Dictionary = rect_v
+		x_values.append(float(rect["x0"]))
+		x_values.append(float(rect["x1"]))
+		z_values.append(float(rect["z0"]))
+		z_values.append(float(rect["z1"]))
+	x_values.sort()
+	z_values.sort()
+	var xs: Array[float] = _dedupe_sorted_floats(x_values)
+	var zs: Array[float] = _dedupe_sorted_floats(z_values)
+	var occupied: Dictionary = {}
+	for ix in range(xs.size() - 1):
+		var cx: float = (xs[ix] + xs[ix + 1]) * 0.5
+		for iz in range(zs.size() - 1):
+			var cz: float = (zs[iz] + zs[iz + 1]) * 0.5
+			for rect_v in rects:
+				var rect: Dictionary = rect_v
+				if cx > float(rect["x0"]) - 0.0001 and cx < float(rect["x1"]) + 0.0001 and cz > float(rect["z0"]) - 0.0001 and cz < float(rect["z1"]) + 0.0001:
+					occupied[Vector2i(ix, iz)] = true
+					break
+	var side_verts: Array[Vector3] = []
+	var side_normals: Array[Vector3] = []
+	var top_verts: Array[Vector3] = []
+	var top_normals: Array[Vector3] = []
+	for cell_v in occupied.keys():
+		var cell: Vector2i = cell_v
+		var x0: float = xs[cell.x]
+		var x1: float = xs[cell.x + 1]
+		var z0: float = zs[cell.y]
+		var z1: float = zs[cell.y + 1]
+		_append_mesh_quad(top_verts, top_normals, Vector3(x0, height, z0), Vector3(x1, height, z0), Vector3(x1, height, z1), Vector3(x0, height, z1), Vector3.UP)
+		if not occupied.has(Vector2i(cell.x - 1, cell.y)):
+			_append_mesh_quad(side_verts, side_normals, Vector3(x0, height, z0), Vector3(x0, height, z1), Vector3(x0, 0.0, z1), Vector3(x0, 0.0, z0), Vector3.LEFT)
+		if not occupied.has(Vector2i(cell.x + 1, cell.y)):
+			_append_mesh_quad(side_verts, side_normals, Vector3(x1, height, z1), Vector3(x1, height, z0), Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), Vector3.RIGHT)
+		if not occupied.has(Vector2i(cell.x, cell.y - 1)):
+			_append_mesh_quad(side_verts, side_normals, Vector3(x1, height, z0), Vector3(x0, height, z0), Vector3(x0, 0.0, z0), Vector3(x1, 0.0, z0), Vector3.FORWARD)
+		if not occupied.has(Vector2i(cell.x, cell.y + 1)):
+			_append_mesh_quad(side_verts, side_normals, Vector3(x0, height, z1), Vector3(x1, height, z1), Vector3(x1, 0.0, z1), Vector3(x0, 0.0, z1), Vector3.BACK)
+	var mesh := ArrayMesh.new()
+	if not side_verts.is_empty():
+		var side_arrays: Array = []
+		side_arrays.resize(Mesh.ARRAY_MAX)
+		side_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(side_verts)
+		side_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(side_normals)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, side_arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_material(color, 0.92))
+	if not top_verts.is_empty():
+		var top_arrays: Array = []
+		top_arrays.resize(Mesh.ARRAY_MAX)
+		top_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(top_verts)
+		top_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(top_normals)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, top_arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_material(color.lightened(0.16 if outer else 0.10), 0.85))
+	return mesh
+
+
+func _dedupe_sorted_floats(values: Array[float]) -> Array[float]:
+	var result: Array[float] = []
+	for value in values:
+		if result.is_empty() or absf(value - result[result.size() - 1]) > 0.001:
+			result.append(value)
+	return result
+
+
+func _append_mesh_quad(vertices: Array[Vector3], normals: Array[Vector3], p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, normal: Vector3) -> void:
+	vertices.append(p0)
+	vertices.append(p1)
+	vertices.append(p2)
+	vertices.append(p0)
+	vertices.append(p2)
+	vertices.append(p3)
+	for i in range(6):
+		normals.append(normal)
 
 
 func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> void:
@@ -531,7 +657,8 @@ func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> voi
 	var thickness: float = MapSpec.WALL_INTERIOR_THICKNESS
 	var height: float = MapSpec.WALL_INTERIOR_HEIGHT
 	var frame_material := _get_material(MapSpec.DOOR_FRAME_COLOR, 0.85)
-	var post_size := Vector3(0.24, height, thickness) if axis == "x" else Vector3(thickness, height, 0.24)
+	var post_height: float = minf(2.0, height)
+	var post_size := Vector3(0.24, post_height, thickness) if axis == "x" else Vector3(thickness, post_height, 0.24)
 	for side in [-1.0, 1.0]:
 		var post := MeshInstance3D.new()
 		post.name = "Post_%s" % ("L" if side < 0.0 else "R")
@@ -540,21 +667,22 @@ func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> voi
 		post.mesh = post_mesh
 		post.material_override = frame_material
 		if axis == "x":
-			post.position = Vector3(side * (width * 0.5 - 0.12), height * 0.5, 0.0)
+			post.position = Vector3(side * (width * 0.5 - 0.12), post_height * 0.5, 0.0)
 		else:
-			post.position = Vector3(0.0, height * 0.5, side * (width * 0.5 - 0.12))
+			post.position = Vector3(0.0, post_height * 0.5, side * (width * 0.5 - 0.12))
 		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		doorway.add_child(post)
 	var lintel := MeshInstance3D.new()
 	lintel.name = "Lintel"
 	var lintel_mesh := BoxMesh.new()
+	var lintel_height: float = maxf(height - post_height, 0.05)
 	if axis == "x":
-		lintel_mesh.size = Vector3(width, height - 2.0, thickness)
+		lintel_mesh.size = Vector3(width, lintel_height, thickness)
 	else:
-		lintel_mesh.size = Vector3(thickness, height - 2.0, width)
+		lintel_mesh.size = Vector3(thickness, lintel_height, width)
 	lintel.mesh = lintel_mesh
 	lintel.material_override = frame_material
-	lintel.position = Vector3(0.0, 2.0 + (height - 2.0) * 0.5, 0.0)
+	lintel.position = Vector3(0.0, post_height + lintel_height * 0.5, 0.0)
 	lintel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	doorway.add_child(lintel)
 
