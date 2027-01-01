@@ -1,16 +1,26 @@
 extends Node3D
 ## 目标物品节点：低多边形发光晶体 + 地面光环 + 点光源 + 文字标签。
-## 由关卡放置在 config/level_config.gd 配置的位置；玩家进入拾取半径即收集。
+## 由关卡脚本调用 configure(data) 传入每关的目标名称/颜色/发光参数；玩家进入拾取半径即收集。
 
 signal collected
 
-const Cfg = preload("res://config/level_config.gd")
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 
 var _collected := false
 var _visual: Node3D
 var _base_y := 0.9
 var _time := 0.0
+var _item_name := "情报芯片"
+var _item_color := Color(1.0, 0.66, 0.28, 1.0)
+var _emission_energy := 2.6
+
+
+func configure(data: Dictionary) -> void:
+	_item_name = String(data.get("name", _item_name))
+	var configured_color: Variant = data.get("color", _item_color)
+	if configured_color is Color:
+		_item_color = configured_color as Color
+	_emission_energy = float(data.get("emission_energy", _emission_energy))
 
 
 func _ready() -> void:
@@ -39,7 +49,7 @@ func is_collected() -> bool:
 
 
 func _build_visual() -> void:
-	var color: Color = Cfg.TARGET_ITEM_COLOR
+	var color: Color = _item_color
 	var pad_material := StandardMaterial3D.new()
 	pad_material.albedo_color = Color(0.10, 0.12, 0.16, 1.0)
 	pad_material.roughness = 0.8
@@ -88,12 +98,12 @@ func _build_visual() -> void:
 	crystal_mesh.radial_segments = 6
 	crystal_mesh.rings = 2
 	crystal.mesh = crystal_mesh
-	crystal.material_override = _make_emissive_material(color, Cfg.TARGET_ITEM_EMISSION_ENERGY)
+	crystal.material_override = _make_emissive_material(color, _emission_energy)
 	_visual.add_child(crystal)
 
 	var label := Label3D.new()
 	label.name = "Label"
-	label.text = Cfg.TARGET_ITEM_NAME
+	label.text = _item_name
 	label.font = load(FONT_PATH) as Font
 	label.font_size = 48
 	label.pixel_size = 0.004

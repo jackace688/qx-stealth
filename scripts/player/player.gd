@@ -1,14 +1,19 @@
 extends CharacterBody3D
-## 阶段 2 玩家：俯视对齐移动、蹲下/奔跑模式、墙体碰撞、动画切换、调试碰撞体。
-## 速度、噪音、碰撞体与动画名全部来自 res://config/movement_config.gd。
+## 玩家：俯视对齐移动、蹲下/奔跑模式、墙体碰撞、动画切换、调试碰撞体；
+## 0.2 增加躲藏柜藏身与石子数量/投掷冷却。数值来自 movement_config.gd 与 stealth_config.gd。
 
 signal move_mode_changed(mode: int)
 signal animation_state_changed(state: String)
+signal hidden_changed(hidden: bool)
+signal stones_changed(count: int)
+signal interact_requested
+signal throw_requested
 
 enum MoveMode { STAND, CROUCH, SPRINT }
 
 const Cfg = preload("res://config/movement_config.gd")
 const InputSetup = preload("res://scripts/core/input_setup.gd")
+const Stealth = preload("res://config/stealth_config.gd")
 const WEAPON_MESH_NAMES := ["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Knife", "Throwable"]
 
 @export var initial_facing_yaw_degrees := 180.0
@@ -21,6 +26,7 @@ var move_mode: int = MoveMode.STAND
 var input_enabled := true
 var joystick_input := Vector2.ZERO
 var move_dir := Vector3.ZERO
+var stones := 0
 
 
 var _anim_player: AnimationPlayer
@@ -29,11 +35,16 @@ var _current_anim_state := "idle"
 var _moving := false
 var _debug_capsule: MeshInstance3D
 var _noise_timer := 0.0
+var _hidden := false
+var _hiding_cabinet: Node = null
+var _throw_cooldown := 0.0
+var _debug_visible := false
 
 
 func _ready() -> void:
 	InputSetup.ensure_actions()
 	add_to_group("player")
+	stones = Stealth.STARTING_STONES
 	collision_layer = Cfg.COLLISION_LAYER
 	collision_mask = Cfg.COLLISION_MASK
 	floor_snap_length = 0.2
@@ -49,6 +60,18 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("interact"):
+		if _hidden or input_enabled:
+			interact_requested.emit()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("throw_stone"):
+		if not _hidden and input_enabled and stones > 0 and _throw_cooldown <= 0.0:
+			throw_requested.emit()
+		get_viewport().set_input_as_handled()
+		return
+	if _hidden:
+		return
 	if event.is_action_pressed("crouch_toggle"):
 		toggle_crouch()
 		get_viewport().set_input_as_handled()
@@ -58,6 +81,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_throw_cooldown = maxf(0.0, _throw_cooldown - delta)
+	if _hidden:
+		velocity = Vector3.ZERO
+		move_dir = Vector3.ZERO
+		_moving = false
+		return
 	var input_vec := _read_move_input()
 	var world_dir := _screen_to_world(input_vec)
 	move_dir = world_dir
@@ -239,10 +268,14 @@ func _setup_debug_shape() -> void:
 # ---- 供 HUD、虚拟摇杆与测试调用 ----
 
 func toggle_crouch() -> void:
+	if _hidden:
+		return
 	_set_move_mode(MoveMode.STAND if move_mode == MoveMode.CROUCH else MoveMode.CROUCH)
 
 
 func toggle_sprint() -> void:
+	if _hidden:
+		return
 	_set_move_mode(MoveMode.STAND if move_mode == MoveMode.SPRINT else MoveMode.SPRINT)
 
 
@@ -263,9 +296,10 @@ func clear_joystick_input() -> void:
 
 
 func set_debug_visible(enabled: bool) -> void:
+	_debug_visible = enabled
 	if debug_shape == null:
 		return
-	debug_shape.visible = enabled
+	debug_shape.visible = enabled and not _hidden
 
 
 func place_at(world_position: Vector3, yaw_degrees: float) -> void:
@@ -309,3 +343,85 @@ func get_noise_radius() -> float:
 
 func is_moving() -> bool:
 	return _moving
+
+
+# ---- 0.2 躲藏与石子 ----
+
+func enter_hiding(cabinet: Node) -> void:
+	if _hidden or cabinet == null:
+		return
+	_hidden = true
+	_hiding_cabinet = cabinet
+	velocity = Vector3.ZERO
+	move_dir = Vector3.ZERO
+	joystick_input = Vector2.ZERO
+	_moving = false
+	if cabinet.has_method("get_hide_position"):
+		global_position = cabinet.call("get_hide_position")
+	model.visible = false
+	debug_shape.visible = false
+	collision_shape.set_deferred("disabled", true)
+	hidden_changed.emit(true)
+
+
+func exit_hiding(exit_position: Vector3) -> void:
+	if not _hidden:
+		return
+	_hidden = false
+	_hiding_cabinet = null
+	global_position = exit_position
+	velocity = Vector3.ZERO
+	model.visible = true
+	debug_shape.visible = _debug_visible
+	collision_shape.set_deferred("disabled", false)
+	hidden_changed.emit(false)
+	_update_animation(true)
+
+
+func is_hidden() -> bool:
+	return _hidden
+
+
+func get_hiding_cabinet() -> Node:
+	return _hiding_cabinet
+
+
+func get_stones() -> int:
+	return stones
+
+
+func can_carry_more_stones() -> bool:
+	return stones < Stealth.MAX_STONES
+
+
+func add_stones(amount: int) -> int:
+	var added := clampi(stones + amount, 0, Stealth.MAX_STONES) - stones
+	if added > 0:
+		stones += added
+		stones_changed.emit(stones)
+	return added
+
+
+## 成功消耗一颗石子并开始投掷冷却；由关卡脚本在收到 throw_requested 后调用。
+func consume_stone() -> bool:
+	if stones <= 0 or _throw_cooldown > 0.0:
+		return false
+	stones -= 1
+	_throw_cooldown = Stealth.STONE_THROW_COOLDOWN
+	stones_changed.emit(stones)
+	return true
+
+
+func get_facing_direction() -> Vector3:
+	var yaw := model.rotation.y if model != null else 0.0
+	return Vector3(sin(yaw), 0.0, cos(yaw))
+
+
+func get_throw_origin() -> Vector3:
+	return global_position + Vector3(0.0, Stealth.STONE_THROW_START_HEIGHT, 0.0) + get_facing_direction() * 0.45
+
+
+func get_throw_target() -> Vector3:
+	var target := global_position + get_facing_direction() * Stealth.STONE_THROW_RANGE
+	target.y = Stealth.STONE_DETECT_HEIGHT
+	return target

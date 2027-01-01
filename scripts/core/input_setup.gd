@@ -9,6 +9,8 @@ const ACTIONS := {
 	"move_down": [KEY_S, KEY_DOWN],
 	"crouch_toggle": [KEY_C],
 	"sprint_toggle": [KEY_SHIFT],
+	"interact": [KEY_E],
+	"throw_stone": [KEY_Q],
 	"debug_toggle": [KEY_F3],
 	"quality_toggle": [KEY_F8],
 	"toggle_touch_ui": [KEY_F9],

@@ -1,10 +1,14 @@
 extends CanvasLayer
-## 阶段 2-5 调试/触屏 HUD：状态/目标文字、敌人警戒摘要、抓捕进度条、失败与任务成功界面、
+## 阶段 2-5 + 0.2 调试/触屏 HUD：状态/目标文字、关卡名、石子数、躲藏/互动与扔石子按钮、
+## 敌人警戒摘要、抓捕进度条、失败与任务成功界面（含下一关按钮）、
 ## 桌面键位提示、虚拟摇杆、蹲下/奔跑按钮、F3 调试面板（含敌人状态/警觉/视线与射线数、画质）。
 ## 界面全部用脚本构建，字体使用项目内置的 Noto Sans SC 子集（新增文字后需重跑 tools/subset_font.py）。
 
 signal restart_requested
 signal menu_requested
+signal interact_requested
+signal throw_requested
+signal next_level_requested
 
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 const JOYSTICK_SCRIPT := preload("res://scripts/ui/virtual_joystick.gd")
@@ -29,6 +33,8 @@ var _touch_layer: Control
 var _joystick
 var _crouch_button: Button
 var _sprint_button: Button
+var _interact_button: Button
+var _throw_button: Button
 var _debug_panel: PanelContainer
 var _debug_label: Label
 var _capture_panel: PanelContainer
@@ -39,12 +45,14 @@ var _menu_button: Button
 var _victory_overlay: Control
 var _victory_restart_button: Button
 var _victory_menu_button: Button
+var _next_level_button: Button
 
 var _debug_visible := false
 var _failure_visible := false
 var _victory_visible := false
 var _objective_text := "取得情报芯片"
 var _quality_text := "画质：高"
+var _level_text := "第一关：夜港货场"
 var _force_touch_mode := -1  # -1 自动(按触摸屏能力)，0 强制隐藏，1 强制显示
 var _touch_layer_shown := false
 
@@ -76,6 +84,7 @@ func _process(_delta: float) -> void:
 		_update_debug_text()
 	_update_capture_ui()
 	_apply_touch_visibility()
+	_update_touch_buttons()
 
 
 ## 由关卡根节点在场景就绪后调用。
@@ -138,6 +147,14 @@ func get_crouch_button() -> Button:
 
 func get_sprint_button() -> Button:
 	return _sprint_button
+
+
+func get_interact_button() -> Button:
+	return _interact_button
+
+
+func get_throw_button() -> Button:
+	return _throw_button
 
 
 func get_capture_bar() -> ProgressBar:
@@ -222,6 +239,23 @@ func get_victory_menu_button() -> Button:
 	return _victory_menu_button
 
 
+func get_next_level_button() -> Button:
+	return _next_level_button
+
+
+func set_next_level_available(available: bool) -> void:
+	if _next_level_button != null:
+		_next_level_button.visible = available
+
+
+func set_level_text(text: String) -> void:
+	_level_text = text
+
+
+func get_level_text() -> String:
+	return _level_text
+
+
 func set_objective_text(text: String) -> void:
 	_objective_text = text
 
@@ -253,6 +287,24 @@ func _update_capture_ui() -> void:
 	_capture_panel.visible = progress > 0.001
 	if _capture_panel.visible and _capture_bar != null:
 		_capture_bar.value = clampf(progress * 100.0, 0.0, 100.0)
+
+
+func _update_touch_buttons() -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	var hidden := false
+	if _player.has_method("is_hidden"):
+		hidden = bool(_player.call("is_hidden"))
+	if _throw_button != null:
+		var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
+		_throw_button.text = "扔石子 %d" % stones
+		_throw_button.disabled = hidden or stones <= 0
+	if _interact_button != null:
+		_interact_button.text = "离开" if hidden else "互动"
+	if _crouch_button != null:
+		_crouch_button.disabled = hidden
+	if _sprint_button != null:
+		_sprint_button.disabled = hidden
 
 
 func _auto_touch_enabled() -> bool:
@@ -287,9 +339,14 @@ func _apply_touch_visibility() -> void:
 func _update_status_text() -> void:
 	if _player == null or _status_label == null or not is_instance_valid(_player):
 		return
-	_status_label.text = "移动模式：%s    动作：%s\n噪音：%s\n敌人：%s\n目标：%s" % [
-		_player.get_move_mode_name(),
+	var hidden := bool(_player.call("is_hidden")) if _player.has_method("is_hidden") else false
+	var mode_name: String = "躲藏中" if hidden else _player.get_move_mode_name()
+	var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
+	_status_label.text = "%s\n移动模式：%s    动作：%s    石子：%d\n噪音：%s\n敌人：%s\n目标：%s" % [
+		_level_text,
+		mode_name,
 		_player.get_animation_state_name(),
+		stones,
 		_noise_text(_player.get_noise_radius()),
 		_enemy_status_text(),
 		_objective_text,
@@ -313,6 +370,9 @@ func _update_debug_text() -> void:
 	var speed := Vector2(_player.velocity.x, _player.velocity.z).length()
 	var text: String = "调试面板（F3 关闭）\n"
 	text += "状态：%s / %s\n" % [_player.get_move_mode_name(), _player.get_animation_state_name()]
+	if _player.has_method("is_hidden"):
+		var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
+		text += "躲藏：%s    石子：%d\n" % ["是" if bool(_player.call("is_hidden")) else "否", stones]
 	text += "动画资源：%s\n" % _player.get_current_animation_name()
 	text += "位置：x %.2f   z %.2f   y %.2f\n" % [pos.x, pos.z, pos.y]
 	text += "水平速度：%.2f m/s\n" % speed
@@ -416,6 +476,18 @@ func _on_menu_pressed() -> void:
 	menu_requested.emit()
 
 
+func _on_interact_pressed() -> void:
+	interact_requested.emit()
+
+
+func _on_throw_pressed() -> void:
+	throw_requested.emit()
+
+
+func _on_next_level_pressed() -> void:
+	next_level_requested.emit()
+
+
 # ---------------- 界面构建 ----------------
 
 func _build_ui() -> void:
@@ -430,7 +502,7 @@ func _build_ui() -> void:
 	top_bar.name = "TopBar"
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(top_bar)
-	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 172.0))
+	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 205.0))
 
 	_status_panel = PanelContainer.new()
 	_status_panel.name = "StatusPanel"
@@ -485,14 +557,14 @@ func _build_ui() -> void:
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    F8 画质    F3 调试    F9 触控    Esc 返回",
-		20, COLOR_MUTED)
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏    Q 扔石子\nF8 画质    F3 调试    F9 触控    Esc 返回",
+		18, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_desktop_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_desktop_hint.add_theme_stylebox_override("normal", _hint_style())
 	_root.add_child(_desktop_hint)
-	_place(_desktop_hint, 0.0, 1.0, 1.0, 1.0, Rect2(24.0, -62.0, -48.0, 40.0))
+	_place(_desktop_hint, 0.0, 1.0, 1.0, 1.0, Rect2(24.0, -84.0, -48.0, 60.0))
 
 	# 触屏层
 	_touch_layer = Control.new()
@@ -508,11 +580,13 @@ func _build_ui() -> void:
 	_place(_joystick, 0.0, 1.0, 0.0, 1.0, Rect2(28.0, -292.0, 260.0, 260.0))
 	_joystick.input_changed.connect(_on_joystick_changed)
 
-	var button_box := VBoxContainer.new()
+	var button_box := GridContainer.new()
 	button_box.name = "ActionButtons"
-	button_box.add_theme_constant_override("separation", 16)
+	button_box.columns = 2
+	button_box.add_theme_constant_override("h_separation", 14)
+	button_box.add_theme_constant_override("v_separation", 14)
 	_touch_layer.add_child(button_box)
-	_place(button_box, 1.0, 1.0, 1.0, 1.0, Rect2(-270.0, -232.0, 240.0, 200.0))
+	_place(button_box, 1.0, 1.0, 1.0, 1.0, Rect2(-370.0, -216.0, 346.0, 190.0))
 
 	_crouch_button = _make_touch_button("蹲下")
 	_crouch_button.name = "CrouchButton"
@@ -524,7 +598,17 @@ func _build_ui() -> void:
 	_sprint_button.pressed.connect(_on_sprint_pressed)
 	button_box.add_child(_sprint_button)
 
-	var touch_hint := _make_label("拖动左侧摇杆移动 · 右侧按钮切换蹲下 / 奔跑", 20, COLOR_MUTED)
+	_interact_button = _make_touch_command_button("互动")
+	_interact_button.name = "InteractButton"
+	_interact_button.pressed.connect(_on_interact_pressed)
+	button_box.add_child(_interact_button)
+
+	_throw_button = _make_touch_command_button("扔石子 3")
+	_throw_button.name = "ThrowButton"
+	_throw_button.pressed.connect(_on_throw_pressed)
+	button_box.add_child(_throw_button)
+
+	var touch_hint := _make_label("摇杆移动 · 蹲/跑/互动/扔石子", 20, COLOR_MUTED)
 	touch_hint.name = "TouchHint"
 	touch_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	touch_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -639,6 +723,12 @@ func _build_ui() -> void:
 	_victory_restart_button.pressed.connect(_on_restart_pressed)
 	success_buttons.add_child(_victory_restart_button)
 
+	_next_level_button = _make_action_button("下一关")
+	_next_level_button.name = "NextLevelButton"
+	_next_level_button.visible = false
+	_next_level_button.pressed.connect(_on_next_level_pressed)
+	success_buttons.add_child(_next_level_button)
+
 	_victory_menu_button = _make_action_button("返回主菜单")
 	_victory_menu_button.name = "MenuButton"
 	_victory_menu_button.pressed.connect(_on_menu_pressed)
@@ -691,11 +781,11 @@ func _make_touch_button(text: String) -> Button:
 	button.text = text
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(240.0, 92.0)
+	button.custom_minimum_size = Vector2(166.0, 88.0)
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _font != null:
 		button.add_theme_font_override("font", _font)
-	button.add_theme_font_size_override("font_size", 32)
+	button.add_theme_font_size_override("font_size", 26)
 	button.add_theme_color_override("font_color", COLOR_TEXT)
 	button.add_theme_color_override("font_hover_color", COLOR_TEXT)
 	button.add_theme_color_override("font_pressed_color", COLOR_DARK_TEXT)
@@ -704,6 +794,12 @@ func _make_touch_button(text: String) -> Button:
 	button.add_theme_stylebox_override("hover", _button_style(false, true))
 	button.add_theme_stylebox_override("pressed", _button_style(true))
 	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return button
+
+
+func _make_touch_command_button(text: String) -> Button:
+	var button := _make_touch_button(text)
+	button.toggle_mode = false
 	return button
 
 

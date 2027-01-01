@@ -12,6 +12,7 @@ enum State { PATROL, SUSPICIOUS, DISCOVERED, CHASE, SEARCH, RETURN }
 
 const Cfg = preload("res://config/enemy_config.gd")
 const CameraCfg = preload("res://config/camera_config.gd")
+const Stealth = preload("res://config/stealth_config.gd")
 
 @onready var model: Node3D = $Model
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
@@ -46,6 +47,7 @@ var _has_last_seen := false
 var _capture_timer := 0.0
 var _last_capture_progress := -1.0
 var _capture_done := false
+var _cabinet_inspect_timer := 0.0
 
 var _anim_player: AnimationPlayer = null
 var _current_anim := ""
@@ -293,6 +295,9 @@ func _check_vision() -> bool:
 		return false
 	var flat := Vector3(player.global_position.x - global_position.x, 0.0, player.global_position.z - global_position.z)
 	_last_player_distance = flat.length()
+	if _is_player_hidden():
+		_vision_status = "躲藏中"
+		return false
 	if _last_player_distance > Cfg.VIEW_DISTANCE:
 		_vision_status = "距离外"
 		return false
@@ -326,6 +331,41 @@ func _is_player_crouching() -> bool:
 	if player == null or not is_instance_valid(player) or not player.has_method("get_move_mode_name"):
 		return false
 	return String(player.call("get_move_mode_name")) == "蹲下"
+
+
+func _is_player_hidden() -> bool:
+	if player == null or not is_instance_valid(player) or not player.has_method("is_hidden"):
+		return false
+	return bool(player.call("is_hidden"))
+
+
+## 搜索时检查附近的躲藏柜：持续靠近检查一段时间后把玩家揪出来。
+func _check_hiding_cabinets(delta: float) -> bool:
+	if not _is_player_hidden():
+		_cabinet_inspect_timer = 0.0
+		return false
+	var cabinet: Node = null
+	if player.has_method("get_hiding_cabinet"):
+		cabinet = player.call("get_hiding_cabinet")
+	if cabinet == null or not is_instance_valid(cabinet):
+		_cabinet_inspect_timer = 0.0
+		return false
+	var flat := Vector2(cabinet.global_position.x - global_position.x, cabinet.global_position.z - global_position.z).length()
+	if flat > Stealth.CABINET_INSPECT_DISTANCE:
+		_cabinet_inspect_timer = 0.0
+		return false
+	_cabinet_inspect_timer += delta
+	if _cabinet_inspect_timer < Stealth.CABINET_INSPECT_HOLD_SECONDS:
+		return false
+	_cabinet_inspect_timer = 0.0
+	if cabinet.has_method("set_occupied"):
+		cabinet.call("set_occupied", false)
+	if player.has_method("exit_hiding"):
+		var exit_position: Vector3 = cabinet.call("get_exit_position")
+		player.call("exit_hiding", exit_position)
+		_last_seen_position = Vector3(player.global_position.x, global_position.y, player.global_position.z)
+		_has_last_seen = true
+	return true
 
 
 func _update_alert(delta: float) -> void:
@@ -384,7 +424,9 @@ func _update_state(delta: float) -> void:
 		State.SEARCH:
 			_search_timer -= delta
 			_search_elapsed += delta
-			if _can_see_player and alert >= Cfg.DISCOVERY_THRESHOLD:
+			if _check_hiding_cabinets(delta):
+				new_state = State.CHASE
+			elif _can_see_player and alert >= Cfg.DISCOVERY_THRESHOLD:
 				new_state = State.DISCOVERED
 			elif _search_timer <= 0.0:
 				new_state = State.RETURN
@@ -406,6 +448,7 @@ func _enter_state(new_state: int) -> void:
 	var previous_state: int = state
 	state = new_state
 	_vision_timer = 0.0
+	_cabinet_inspect_timer = 0.0
 	match new_state:
 		State.DISCOVERED:
 			_set_alert_value(1.0)
@@ -458,10 +501,18 @@ func _find_nearest_patrol_point_index() -> int:
 func _on_noise_emitted(noise_position: Vector3, radius: float, source: Node) -> void:
 	if source == self:
 		return
-	if state == State.DISCOVERED or state == State.CHASE or state == State.SEARCH:
+	if state == State.DISCOVERED or state == State.CHASE:
 		return
 	var flat := Vector3(noise_position.x - global_position.x, 0.0, noise_position.z - global_position.z)
 	if flat.length() > radius:
+		return
+	if state == State.SEARCH:
+		_search_center = Vector3(noise_position.x, global_position.y, noise_position.z)
+		_search_center_yaw = _yaw_to(_search_center)
+		_search_arrived = false
+		_search_elapsed = 0.0
+		_search_timer = Cfg.SEARCH_DURATION_SECONDS
+		_investigate_active = false
 		return
 	_investigate_active = true
 	_investigate_position = Vector3(noise_position.x, global_position.y, noise_position.z)
@@ -756,6 +807,7 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 	_capture_timer = 0.0
 	_last_capture_progress = -1.0
 	_capture_done = false
+	_cabinet_inspect_timer = 0.0
 	capture_progress_changed.emit(0.0)
 	_can_see_player = false
 	_vision_status = "无目标"

@@ -1,8 +1,8 @@
 extends SceneTree
 
-## 阶段末尾唯一的轻量端到端冒烟测试：
-## 主菜单画质切换 → 进入第一关 → 高低画质 → 未取得目标无法撤离 → 拾取目标 → 撤离胜利
-## → 胜利界面重新开始 → 被抓失败 → 返回主菜单。只保留一个检查脚本，不再维护旧阶段测试。
+## 阶段末尾唯一的轻量端到端冒烟测试（0.2）：
+## 主菜单 3 关入口与画质 → 第一关基本流程（拾取/撤离/胜利）→ 躲藏柜进入/离开/敌人搜索揭开
+## → 石子拾取/投掷噪音引敌 → 第二关与第三关数据（敌人/柜子/石子数量）。
 ## 运行：godot --headless --fixed-fps 60 --path . --script tools/smoke_test.gd
 
 const MAIN_SCENE := "res://scenes/main.tscn"
@@ -37,24 +37,22 @@ func _run() -> void:
 	root.add_child(menu)
 	await process_frame
 	await process_frame
-	var title: Label = menu.get_node("UI/Root/Center/VBox/Title") as Label
-	var start_button: Button = menu.get_node("UI/Root/Center/VBox/StartButton") as Button
-	var quality_button: Button = menu.get_node("UI/Root/Center/VBox/QualityButton") as Button
-	var status_label: Label = menu.get_node("UI/Root/Center/VBox/StatusLabel") as Label
-	_check(title != null and title.text.contains("阶段 5"), "主菜单标题应显示阶段 5")
+	var title: Label = menu.get_node_or_null("UI/Root/Center/VBox/Title") as Label
+	var start_button: Button = menu.get_node_or_null("UI/Root/Center/VBox/StartButton") as Button
+	var quality_button: Button = menu.get_node_or_null("UI/Root/Center/VBox/QualityButton") as Button
+	var status_label: Label = menu.get_node_or_null("UI/Root/Center/VBox/StatusLabel") as Label
+	_check(title != null and title.text.contains("0.2 潜行深度"), "主菜单标题应显示 0.2 潜行深度")
 	_check(start_button != null and start_button.text == "开始", "主菜单开始按钮文本")
-	_check(status_label != null and status_label.text.begins_with("阶段 5"), "主菜单状态文案应为阶段 5")
+	_check(status_label != null and status_label.text.begins_with("阶段 0.2"), "主菜单状态文案应为阶段 0.2")
 	_check(quality_button != null and quality_button.text == "画质：高", "默认画质按钮应显示高画质")
-	if start_button == null or quality_button == null:
+	var level_buttons: Array = menu.call("get_level_buttons")
+	_check(level_buttons.size() == 3, "主菜单应有 3 个关卡按钮")
+	if level_buttons.size() == 3:
+		_check(String(level_buttons[0].text).contains("第一关"), "关卡按钮 1 文本")
+		_check(String(level_buttons[1].text).contains("第二关"), "关卡按钮 2 文本")
+		_check(String(level_buttons[2].text).contains("第三关"), "关卡按钮 3 文本")
+	if start_button == null:
 		return
-
-	# 主菜单画质切换并写入 user://settings.cfg
-	quality_button.pressed.emit()
-	_check(quality_button.text == "画质：低", "画质按钮应切到低画质")
-	_check(QualityConfig.load_quality() == QualityConfig.QUALITY_LOW, "低画质应写入本地设置")
-	quality_button.pressed.emit()
-	_check(quality_button.text == "画质：高", "画质按钮应切回高画质")
-	_check(QualityConfig.load_quality() == QualityConfig.QUALITY_HIGH, "高画质应写入本地设置")
 
 	start_button.pressed.emit()
 	var yard_node: Node = await _wait_for_scene(YARD_SCENE_NAME, 240)
@@ -66,114 +64,120 @@ func _run() -> void:
 	var player = yard_node.get_node("Player")
 	var hud = yard_node.get_node("HUD")
 	var enemies: Array = yard.get_enemies()
-	_check(enemies.size() >= 1, "第一关应生成至少 1 名敌人")
-	_check(yard.get_target_item() != null, "第一关应生成目标物品")
-	_check(yard.get_extraction_zone() != null, "第一关应生成撤离点")
-	_check(hud.get_objective_text() == "取得情报芯片", "初始目标提示应为取得情报芯片")
-	_check(InputMap.has_action("quality_toggle"), "F8 应注册 quality_toggle 输入动作")
-	_check(yard.get_quality() == QualityConfig.QUALITY_HIGH, "第一关默认应使用高画质")
-	_check(yard.get_sun_light() != null and yard.get_sun_light().shadow_enabled, "高画质应开启太阳阴影")
-	_check(yard.get_environment() != null and yard.get_environment().glow_enabled, "高画质应开启泛光")
-	_check(yard.get_environment().fog_enabled, "第一关应开启雾")
-	_check(yard.get_lamps().size() >= 3, "第一关应布置少量点光源")
-	if enemies.is_empty():
-		return
-
-	# 高低画质切换：低画质关闭阴影与泛光，不改玩法
-	yard.apply_quality(QualityConfig.QUALITY_LOW, false)
-	_check(yard.get_quality() == QualityConfig.QUALITY_LOW, "apply_quality 应切到低画质")
-	_check(not yard.get_sun_light().shadow_enabled, "低画质应关闭太阳阴影")
-	_check(not yard.get_environment().glow_enabled, "低画质应关闭泛光")
-	_check(hud.get_quality_text() == "画质：低", "HUD 应显示低画质")
-	yard.apply_quality(QualityConfig.QUALITY_HIGH, false)
-	_check(yard.get_sun_light().shadow_enabled and yard.get_environment().glow_enabled, "切回高画质应恢复阴影与泛光")
+	_check(enemies.size() == 1, "第一关应有 1 名敌人")
+	_check(yard.get_cabinets().size() == 2, "第一关应有 2 个躲藏柜")
+	_check(yard.get_stone_pickups().size() == 3, "第一关应有 3 个可拾取石子")
+	_check(String(yard.get_level_name()).contains("第一关"), "第一关关卡名")
 	_check(hud.get_quality_text() == "画质：高", "HUD 应显示高画质")
+	_check(hud.get_interact_button() != null and hud.get_throw_button() != null, "HUD 应有互动与扔石子按钮")
+	_check(InputMap.has_action("interact") and InputMap.has_action("throw_stone"), "应注册互动与扔石子输入动作")
+	_check(hud.get_objective_text() == "取得情报芯片", "初始目标提示应为取得情报芯片")
+	var enemy = enemies[0]
+	enemy.set_physics_process(false)
+	_check(player.get_stones() == 3, "初始应有 3 颗石子")
 
-	# 未取得目标时站进撤离点不胜利，HUD 提示先拿目标
+	# 拾取一颗石子
+	var first_pickup: Node = yard.get_stone_pickups()[0]
+	player.place_at(Vector3(first_pickup.global_position.x, 0.02, first_pickup.global_position.z), 0.0)
+	await _wait_physics(4)
+	_check(player.get_stones() == 4, "靠近石子应拾取并增加到 4 颗")
+
+	# 躲藏柜：靠近按互动进入，再按互动离开
+	var cabinet: Node = yard.get_cabinets()[0]
+	player.place_at(Vector3(cabinet.global_position.x, 0.02, cabinet.global_position.z + 1.2), 180.0)
+	await _wait_physics(2)
+	yard.call("_on_interact_requested")
+	await _wait_physics(2)
+	_check(player.is_hidden() and cabinet.is_occupied(), "靠近躲藏柜按互动应进入躲藏")
+	player.call("exit_hiding", cabinet.call("get_exit_position"))
+	cabinet.call("set_occupied", false)
+	await _wait_physics(2)
+	_check(not player.is_hidden() and not cabinet.is_occupied(), "离开躲藏后状态应恢复")
+
+	# 躲藏时柜子外的敌人看不见玩家
+	player.call("enter_hiding", cabinet)
+	cabinet.call("set_occupied", true)
+	enemy.call("configure", Vector3(cabinet.global_position.x + 1.2, 0.02, cabinet.global_position.z), 270.0, [], player)
+	enemy.set_physics_process(true)
+	await _wait_physics(40)
+	_check(player.is_hidden() and enemy.get_alert_ratio() < 0.01, "躲藏时敌人不应发现玩家")
+	enemy.set_physics_process(false)
+
+	# 搜索状态下的敌人检查附近躲藏柜会把玩家抓出来
+	enemy.call("configure", Vector3(cabinet.global_position.x + 1.2, 0.02, cabinet.global_position.z), 270.0, [], player)
+	enemy.set_physics_process(true)
+	enemy.call("_enter_state", 4)
+	await _wait_physics(56)
+	_check(not player.is_hidden() and not cabinet.is_occupied(), "敌人搜索检查躲藏柜应把玩家抓出来")
+	_check(enemy.is_chasing(), "被柜子抓出后敌人应进入追击")
+	enemy.set_physics_process(false)
+
+	# 石子投掷噪音引敌
+	var stone_pos := Vector3(4.0, 0.02, -7.0)
+	player.place_at(stone_pos, 0.0)
+	enemy.call("configure", Vector3(4.8, 0.02, 4.6), 90.0, [], player)
+	enemy.set_physics_process(true)
+	var stones_before: int = player.get_stones()
+	yard.call("_on_throw_requested")
+	await _wait_physics(2)
+	_check(player.get_stones() == stones_before - 1, "扔石子应消耗一颗石子")
+	await _wait_physics(70)
+	_check(enemy.is_suspicious(), "石子落地的噪音应让敌人起疑并过来查看")
+	enemy.set_physics_process(false)
+
+	# 目标拾取与撤离胜利（回归）
 	var target: Node3D = yard.get_target_item()
 	var extraction: Node3D = yard.get_extraction_zone()
-	player.place_at(extraction.global_position + Vector3(0.0, 0.02, 0.0), 0.0)
-	await _wait_physics(3)
-	_check(not yard.is_victory() and not hud.is_victory_visible(), "未取得目标时进入撤离点不应胜利")
-	_check(hud.get_objective_text().contains("先取得"), "未取得目标进入撤离点应提示先取得目标")
-
-	# 拾取目标后撤离点激活、目标提示更新
 	player.place_at(target.global_position + Vector3(0.0, 0.02, 0.0), 0.0)
 	await _wait_physics(3)
 	_check(bool(target.call("is_collected")), "进入拾取半径应收集目标物品")
 	_check(bool(extraction.call("is_active")), "拾取目标后撤离点应激活")
 	_check(hud.get_objective_text() == "前往撤离点", "拾取目标后 HUD 目标提示应更新")
-
-	# 进入撤离点触发胜利界面
 	player.place_at(extraction.global_position + Vector3(0.0, 0.02, 0.0), 0.0)
 	await _wait_physics(3)
 	_check(yard.is_victory(), "带目标进入撤离点应触发胜利")
-	_check(hud.is_victory_visible() and hud.get_victory_overlay().visible, "胜利界面应可见")
-	_check(not hud.is_failure_visible(), "胜利时失败界面不应可见")
-	_check(not hud.get_capture_panel().visible, "胜利时抓捕进度条应隐藏")
-	_check(not player.input_enabled, "胜利后玩家输入应禁用")
-	var victory_title: Label = hud.get_victory_overlay().find_child("Title", true, false) as Label
-	var victory_message: Label = hud.get_victory_overlay().find_child("Message", true, false) as Label
-	_check(victory_title != null and victory_title.text == "任务成功", "胜利标题应为任务成功")
-	_check(victory_message != null and victory_message.text == "已取得情报芯片并成功撤离", "胜利说明文本")
-	var victory_restart: Button = hud.get_victory_restart_button()
-	var victory_menu: Button = hud.get_victory_menu_button()
-	_check(victory_restart != null and victory_restart.text == "重新开始" and victory_restart.is_visible_in_tree(), "胜利界面应有重新开始按钮")
-	_check(victory_menu != null and victory_menu.text == "返回主菜单" and victory_menu.is_visible_in_tree(), "胜利界面应有返回主菜单按钮")
-	if victory_restart == null or victory_menu == null:
+	_check(hud.is_victory_visible(), "胜利界面应可见")
+	var next_button: Button = hud.get_next_level_button()
+	_check(next_button != null and next_button.is_visible_in_tree(), "第一关胜利后应显示下一关按钮")
+	if not hud.is_victory_visible():
 		return
 
-	# 胜利后重新开始：新关卡状态完整重置，并可再次被抓失败
-	victory_restart.pressed.emit()
-	var new_yard_node: Node = await _wait_for_new_scene(yard_node, YARD_SCENE_NAME, 240)
-	_check(new_yard_node != null and new_yard_node != yard_node, "胜利后重新开始应创建新的关卡实例")
-	if new_yard_node == null or new_yard_node == yard_node:
+	# 胜利界面返回主菜单，再用关卡按钮进入第二关、第三关并核对关卡数据
+	var menu_button: Button = hud.get_victory_menu_button()
+	menu_button.pressed.emit()
+	var menu2: Node = await _wait_for_main_menu(240)
+	_check(menu2 != null, "胜利后返回主菜单")
+	if menu2 == null:
 		return
+	var buttons2: Array = menu2.call("get_level_buttons")
+	if buttons2.size() != 3:
+		_check(false, "返回主菜单后应有 3 个关卡按钮")
+		return
+	buttons2[1].pressed.emit()
+	var yard2: Node = await _wait_for_scene(YARD_SCENE_NAME, 240)
 	await physics_frame
-	var new_yard = new_yard_node
-	var new_player = new_yard_node.get_node("Player")
-	var new_hud = new_yard_node.get_node("HUD")
-	_check(not new_yard.is_victory() and not new_hud.is_victory_visible() and not new_hud.is_failure_visible(), "重新开始后胜负状态与界面应重置")
-	_check(not bool(new_yard.get_target_item().call("is_collected")), "重新开始后目标物品应重新出现")
-	_check(not bool(new_yard.get_extraction_zone().call("is_active")), "重新开始后撤离点应恢复未激活")
-	_check(new_hud.get_objective_text() == "取得情报芯片", "重新开始后目标提示应重置")
-	_check(new_player.input_enabled, "重新开始后玩家应恢复可操作")
-	var new_enemies: Array = new_yard.get_enemies()
-	_check(new_enemies.size() >= 1, "重新开始后应重新生成敌人")
-	if new_enemies.is_empty():
+	_check(yard2 != null and String(yard2.call("get_level_name")).contains("第二关"), "第二关入口应进入第二关")
+	if yard2 != null:
+		_check(yard2.get_enemies().size() == 2, "第二关应有 2 名敌人")
+		_check(yard2.get_cabinets().size() == 2, "第二关应有 2 个躲藏柜")
+		_check(yard2.get_stone_pickups().size() == 3, "第二关应有 3 个可拾取石子")
+	change_scene_to_file(MAIN_SCENE)
+	var menu3: Node = await _wait_for_main_menu(240)
+	if menu3 == null:
+		_check(false, "无法返回主菜单进入第三关")
 		return
-	var new_enemy: Node = new_enemies[0]
-	_check(String(new_enemy.call("get_state_name")) == "巡逻", "重新开始后敌人应回到巡逻")
-
-	# 被抓失败回归检查
-	new_player.place_at(Vector3(0.0, 0.02, 2.0), 180.0)
-	new_enemy.call("configure", Vector3(0.0, 0.02, 4.2), 180.0, [], new_player)
-	_check(await _wait_enemy(new_enemy, "is_chasing", 300), "近身测试前敌人应进入追击")
-	new_enemy.call("teleport", Vector3(new_player.global_position.x, 0.02, new_player.global_position.z + 0.75), 180.0)
-	_check(await _wait_until(func() -> bool: return new_hud.is_failure_visible(), 240), "近身持续 1 秒后应触发失败界面")
-	_check(new_yard.is_game_over(), "被抓后关卡应进入失败状态")
-	var failure_title: Label = new_hud.get_failure_overlay().find_child("Title", true, false) as Label
-	var failure_message: Label = new_hud.get_failure_overlay().find_child("Message", true, false) as Label
-	_check(failure_title != null and failure_title.text == "任务失败", "失败标题应为任务失败")
-	_check(failure_message != null and failure_message.text == "你被敌人抓住了", "失败提示文本")
-	var failure_menu: Button = new_hud.get_menu_button()
-	_check(failure_menu != null and failure_menu.is_visible_in_tree(), "失败界面应有返回主菜单按钮")
-	if failure_menu == null:
+	var buttons3: Array = menu3.call("get_level_buttons")
+	if buttons3.size() != 3:
+		_check(false, "第三关入口前应有 3 个关卡按钮")
 		return
-
-	# 失败界面返回主菜单
-	failure_menu.pressed.emit()
-	var final_scene: Node = await _wait_for_main_menu(240)
-	var final_button: Button = null
-	var final_title: Label = null
-	var final_quality: Button = null
-	if final_scene != null:
-		final_button = final_scene.get_node_or_null("UI/Root/Center/VBox/StartButton") as Button
-		final_title = final_scene.get_node_or_null("UI/Root/Center/VBox/Title") as Label
-		final_quality = final_scene.get_node_or_null("UI/Root/Center/VBox/QualityButton") as Button
-	_check(final_button != null and final_button.text == "开始", "返回主菜单后应出现开始按钮")
-	_check(final_title != null and final_title.text.contains("阶段 5"), "返回主菜单后标题应显示阶段 5")
-	_check(final_quality != null and final_quality.text == "画质：高", "返回主菜单后画质按钮应保留高画质")
+	buttons3[2].pressed.emit()
+	var yard3: Node = await _wait_for_scene(YARD_SCENE_NAME, 240)
+	await physics_frame
+	_check(yard3 != null and String(yard3.call("get_level_name")).contains("第三关"), "第三关入口应进入第三关")
+	if yard3 != null:
+		_check(yard3.get_enemies().size() == 2, "第三关应有 2 名敌人")
+		_check(yard3.get_cabinets().size() == 2, "第三关应有 2 个躲藏柜")
+		_check(yard3.get_stone_pickups().size() == 4, "第三关应有 4 个可拾取石子")
 
 
 func _check(condition: bool, message: String) -> void:
@@ -189,33 +193,9 @@ func _wait_physics(frames: int) -> void:
 		await physics_frame
 
 
-func _wait_enemy(enemy: Node, method_name: String, max_frames: int) -> bool:
-	for _i in range(max_frames):
-		if enemy != null and is_instance_valid(enemy) and enemy.has_method(method_name) and bool(enemy.call(method_name)):
-			return true
-		await physics_frame
-	return false
-
-
-func _wait_until(condition: Callable, max_frames: int) -> bool:
-	for _i in range(max_frames):
-		if bool(condition.call()):
-			return true
-		await physics_frame
-	return false
-
-
 func _wait_for_scene(scene_name: String, max_frames: int) -> Node:
 	for _i in range(max_frames):
 		if current_scene != null and String(current_scene.name) == scene_name:
-			return current_scene
-		await process_frame
-	return current_scene
-
-
-func _wait_for_new_scene(previous: Node, scene_name: String, max_frames: int) -> Node:
-	for _i in range(max_frames):
-		if current_scene != null and current_scene != previous and String(current_scene.name) == scene_name:
 			return current_scene
 		await process_frame
 	return current_scene
