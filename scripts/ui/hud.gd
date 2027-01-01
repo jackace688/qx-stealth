@@ -1,0 +1,378 @@
+extends CanvasLayer
+## 阶段 2 调试/触屏 HUD：状态文字、桌面键位提示、虚拟摇杆、蹲下/奔跑按钮、F3 调试面板。
+## 界面全部用脚本构建，字体使用项目内置的 Noto Sans SC 子集（新增文字后需重跑 tools/subset_font.py）。
+
+const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
+const JOYSTICK_SCRIPT := preload("res://scripts/ui/virtual_joystick.gd")
+const PlayerScript := preload("res://scripts/player/player.gd")
+const Cfg := preload("res://config/movement_config.gd")
+
+const COLOR_TEXT := Color(0.93, 0.97, 1.0, 1.0)
+const COLOR_MUTED := Color(0.72, 0.82, 0.90, 0.92)
+const COLOR_ACCENT := Color(0.43, 0.82, 0.92, 1.0)
+const COLOR_DARK_TEXT := Color(0.03, 0.08, 0.11, 1.0)
+
+var _player: PlayerScript
+var _camera_rig: Node
+var _font: Font
+
+var _root: Control
+var _status_panel: PanelContainer
+var _status_label: Label
+var _desktop_hint: Label
+var _touch_layer: Control
+var _joystick
+var _crouch_button: Button
+var _sprint_button: Button
+var _debug_panel: PanelContainer
+var _debug_label: Label
+
+var _debug_visible := false
+var _force_touch_mode := -1  # -1 自动(按触摸屏能力)，0 强制隐藏，1 强制显示
+var _touch_layer_shown := false
+
+
+func _ready() -> void:
+	layer = 10
+	_font = load(FONT_PATH) as Font
+	if _font == null:
+		push_error("HUD 字体加载失败：" + FONT_PATH)
+	_build_ui()
+	_debug_panel.visible = false
+	_apply_touch_visibility()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("debug_toggle"):
+		toggle_debug()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("toggle_touch_ui"):
+		_toggle_touch_ui()
+		get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	_update_status_text()
+	if _debug_visible:
+		_update_debug_text()
+	_apply_touch_visibility()
+
+
+## 由关卡根节点在场景就绪后调用。
+func setup(player: PlayerScript, camera_rig: Node) -> void:
+	_player = player
+	_camera_rig = camera_rig
+	if _player != null:
+		if not _player.move_mode_changed.is_connected(_on_move_mode_changed):
+			_player.move_mode_changed.connect(_on_move_mode_changed)
+		_sync_mode_buttons(_player.move_mode)
+		_player.set_debug_visible(_debug_visible)
+	_update_status_text()
+
+
+func toggle_debug() -> void:
+	_debug_visible = not _debug_visible
+	_debug_panel.visible = _debug_visible
+	if _player != null and is_instance_valid(_player):
+		_player.set_debug_visible(_debug_visible)
+	if _debug_visible:
+		_update_debug_text()
+
+
+func set_touch_ui_forced(visible: bool) -> void:
+	_force_touch_mode = 1 if visible else 0
+	_apply_touch_visibility()
+
+
+func clear_touch_ui_forced() -> void:
+	_force_touch_mode = -1
+	_apply_touch_visibility()
+
+
+func is_touch_layer_visible() -> bool:
+	return _touch_layer_shown
+
+
+func is_debug_visible() -> bool:
+	return _debug_visible
+
+
+func get_status_text() -> String:
+	return _status_label.text if _status_label != null else ""
+
+
+func get_joystick() -> Control:
+	return _joystick as Control
+
+
+func get_crouch_button() -> Button:
+	return _crouch_button
+
+
+func get_sprint_button() -> Button:
+	return _sprint_button
+
+
+func _auto_touch_enabled() -> bool:
+	return DisplayServer.is_touchscreen_available()
+
+
+func _touch_should_show() -> bool:
+	if _force_touch_mode == 1:
+		return true
+	if _force_touch_mode == 0:
+		return false
+	return _auto_touch_enabled()
+
+
+func _toggle_touch_ui() -> void:
+	set_touch_ui_forced(not _touch_should_show())
+
+
+func _apply_touch_visibility() -> void:
+	var should_show := _touch_should_show()
+	if should_show == _touch_layer_shown:
+		return
+	_touch_layer_shown = should_show
+	_touch_layer.visible = should_show
+	_desktop_hint.visible = not should_show
+	if not should_show:
+		_joystick.reset_value()
+		if _player != null and is_instance_valid(_player):
+			_player.clear_joystick_input()
+
+
+func _update_status_text() -> void:
+	if _player == null or _status_label == null or not is_instance_valid(_player):
+		return
+	_status_label.text = "移动模式：%s    动作：%s\n噪音：%s" % [
+		_player.get_move_mode_name(),
+		_player.get_animation_state_name(),
+		_noise_text(_player.get_noise_radius()),
+	]
+
+
+func _noise_text(radius: float) -> String:
+	if radius <= 0.001:
+		return "无"
+	if radius <= 1.5:
+		return "小 · %.1f 米" % radius
+	if radius <= 3.5:
+		return "中 · %.1f 米" % radius
+	return "大 · %.1f 米" % radius
+
+
+func _update_debug_text() -> void:
+	if _player == null or _debug_label == null or not is_instance_valid(_player):
+		return
+	var pos := _player.global_position
+	var speed := Vector2(_player.velocity.x, _player.velocity.z).length()
+	_debug_label.text = "调试面板（F3 关闭）\n" \
+		+ "状态：%s / %s\n" % [_player.get_move_mode_name(), _player.get_animation_state_name()] \
+		+ "动画资源：%s\n" % _player.get_current_animation_name() \
+		+ "位置：x %.2f   z %.2f   y %.2f\n" % [pos.x, pos.z, pos.y] \
+		+ "水平速度：%.2f m/s\n" % speed \
+		+ "碰撞胶囊：半径 %.2f · 高 %.2f · 显示中\n" % [Cfg.CAPSULE_RADIUS, Cfg.CAPSULE_HEIGHT] \
+		+ "噪音半径：%.1f 米\n" % _player.get_noise_radius() \
+		+ "触屏界面：%s" % ("显示" if _touch_layer_shown else "隐藏")
+
+
+func _on_move_mode_changed(mode: int) -> void:
+	_sync_mode_buttons(mode)
+
+
+func _sync_mode_buttons(mode: int) -> void:
+	if _crouch_button != null:
+		_crouch_button.set_pressed_no_signal(mode == PlayerScript.MoveMode.CROUCH)
+	if _sprint_button != null:
+		_sprint_button.set_pressed_no_signal(mode == PlayerScript.MoveMode.SPRINT)
+
+
+func _on_crouch_pressed() -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.toggle_crouch()
+
+
+func _on_sprint_pressed() -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.toggle_sprint()
+
+
+func _on_joystick_changed(value: Vector2) -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.set_joystick_input(value)
+
+
+# ---------------- 界面构建 ----------------
+
+func _build_ui() -> void:
+	_root = Control.new()
+	_root.name = "Root"
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# 左上状态面板
+	var top_bar := HBoxContainer.new()
+	top_bar.name = "TopBar"
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(top_bar)
+	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 104.0))
+
+	_status_panel = PanelContainer.new()
+	_status_panel.name = "StatusPanel"
+	_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_panel.add_theme_stylebox_override("panel", _panel_style())
+	_status_label = _make_label("", 22, COLOR_TEXT)
+	_status_panel.add_child(_status_label)
+	top_bar.add_child(_status_panel)
+
+	var top_spacer := Control.new()
+	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_child(top_spacer)
+
+	# 右上调试面板
+	_debug_panel = PanelContainer.new()
+	_debug_panel.name = "DebugPanel"
+	_debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_debug_panel.add_theme_stylebox_override("panel", _panel_style())
+	_debug_label = _make_label("", 18, COLOR_MUTED)
+	_debug_label.custom_minimum_size = Vector2(470.0, 0.0)
+	_debug_panel.add_child(_debug_label)
+	_root.add_child(_debug_panel)
+	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 250.0))
+
+	# 桌面键位提示
+	_desktop_hint = _make_label(
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    F3 调试    F9 触控    Esc 返回",
+		20, COLOR_MUTED)
+	_desktop_hint.name = "DesktopHint"
+	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_desktop_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_desktop_hint.add_theme_stylebox_override("normal", _hint_style())
+	_root.add_child(_desktop_hint)
+	_place(_desktop_hint, 0.0, 1.0, 1.0, 1.0, Rect2(24.0, -62.0, -48.0, 40.0))
+
+	# 触屏层
+	_touch_layer = Control.new()
+	_touch_layer.name = "TouchLayer"
+	_touch_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_touch_layer)
+	_touch_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_touch_layer.visible = false
+
+	_joystick = JOYSTICK_SCRIPT.new()
+	_joystick.name = "Joystick"
+	_touch_layer.add_child(_joystick)
+	_place(_joystick, 0.0, 1.0, 0.0, 1.0, Rect2(28.0, -292.0, 260.0, 260.0))
+	_joystick.input_changed.connect(_on_joystick_changed)
+
+	var button_box := VBoxContainer.new()
+	button_box.name = "ActionButtons"
+	button_box.add_theme_constant_override("separation", 16)
+	_touch_layer.add_child(button_box)
+	_place(button_box, 1.0, 1.0, 1.0, 1.0, Rect2(-270.0, -232.0, 240.0, 200.0))
+
+	_crouch_button = _make_touch_button("蹲下")
+	_crouch_button.name = "CrouchButton"
+	_crouch_button.pressed.connect(_on_crouch_pressed)
+	button_box.add_child(_crouch_button)
+
+	_sprint_button = _make_touch_button("奔跑")
+	_sprint_button.name = "SprintButton"
+	_sprint_button.pressed.connect(_on_sprint_pressed)
+	button_box.add_child(_sprint_button)
+
+	var touch_hint := _make_label("拖动左侧摇杆移动 · 右侧按钮切换蹲下 / 奔跑", 20, COLOR_MUTED)
+	touch_hint.name = "TouchHint"
+	touch_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	touch_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	touch_hint.add_theme_stylebox_override("normal", _hint_style())
+	_touch_layer.add_child(touch_hint)
+	_place(touch_hint, 0.5, 1.0, 0.5, 1.0, Rect2(-260.0, -76.0, 520.0, 40.0))
+
+
+func _place(control: Control, anchor_left: float, anchor_top: float, anchor_right: float, anchor_bottom: float, offsets: Rect2) -> void:
+	control.anchor_left = anchor_left
+	control.anchor_top = anchor_top
+	control.anchor_right = anchor_right
+	control.anchor_bottom = anchor_bottom
+	control.offset_left = offsets.position.x
+	control.offset_top = offsets.position.y
+	control.offset_right = offsets.end.x
+	control.offset_bottom = offsets.end.y
+
+
+func _make_label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	if _font != null:
+		label.add_theme_font_override("font", _font)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _make_touch_button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.toggle_mode = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(240.0, 92.0)
+	button.mouse_filter = Control.MOUSE_FILTER_STOP
+	if _font != null:
+		button.add_theme_font_override("font", _font)
+	button.add_theme_font_size_override("font_size", 32)
+	button.add_theme_color_override("font_color", COLOR_TEXT)
+	button.add_theme_color_override("font_hover_color", COLOR_TEXT)
+	button.add_theme_color_override("font_pressed_color", COLOR_DARK_TEXT)
+	button.add_theme_color_override("font_focus_color", COLOR_TEXT)
+	button.add_theme_stylebox_override("normal", _button_style(false))
+	button.add_theme_stylebox_override("hover", _button_style(false, true))
+	button.add_theme_stylebox_override("pressed", _button_style(true))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return button
+
+
+func _button_style(pressed: bool, hover: bool = false) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	if pressed:
+		style.bg_color = Color(0.43, 0.82, 0.92, 0.94)
+		style.border_color = Color(0.86, 0.97, 1.0, 0.95)
+	else:
+		style.bg_color = Color(0.05, 0.09, 0.13, 0.86) if not hover else Color(0.09, 0.15, 0.21, 0.94)
+		style.border_color = Color(0.43, 0.82, 0.92, 0.75 if hover else 0.5)
+	style.set_corner_radius_all(20)
+	style.set_border_width_all(2)
+	style.set_content_margin_all(14.0)
+	return style
+
+
+func _panel_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.07, 0.10, 0.78)
+	style.border_color = Color(0.43, 0.82, 0.92, 0.38)
+	style.set_corner_radius_all(18)
+	style.set_border_width_all(2)
+	style.content_margin_left = 18.0
+	style.content_margin_right = 18.0
+	style.content_margin_top = 12.0
+	style.content_margin_bottom = 12.0
+	return style
+
+
+## 底部提示文字的底板：避免文字压在道具上时看不清。
+func _hint_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.07, 0.10, 0.66)
+	style.border_color = Color(0.43, 0.82, 0.92, 0.22)
+	style.set_corner_radius_all(14)
+	style.set_border_width_all(1)
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 4.0
+	style.content_margin_bottom = 4.0
+	return style

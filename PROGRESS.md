@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-- 当前版本：**0.1 潜行核心**（阶段 1 已完成，等待用户验收）
+- 当前版本：**0.1 潜行核心**（阶段 2 已完成，等待用户验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入
-- 下一步：用户确认阶段 1 验收后，开始阶段 2（玩家移动、蹲下/奔跑、碰撞、相机、触控与角色模型动画）
+- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）
+- 下一步：用户确认阶段 2 验收后，开始阶段 3（1 种巡逻敌人、地面视野显示、警觉条与调试视线）
 
 ## 阶段记录
 
@@ -57,3 +57,29 @@
 - 维护说明见 `cloudflare/README.md`；`cloudflare/.wrangler/` 为本地状态，已加入 `.gitignore`，不入库。
 - 访问入口明确：正式入口 `https://ikun-god.ccwu.cc/`；备用调试入口 `https://qx-stealth-proxy.jackace688.workers.dev/`；源站 `https://jackace688.github.io/qx-stealth/`。Cloudflare 当前只做 Worker 反向代理（不是 Cloudflare Pages），不存在 25 MiB 单文件限制；实际限制来自 GitHub（git 单文件 ≤ 100 MiB，Pages 站点约 1 GB、软带宽约 100 GB/月）。当前最大文件 index.wasm 为 32,012,415 B。
 - 中国大陆访问评估（2027-01-01）：三个入口均为境外服务，无稳定免费保证。本机直连测试（可能受本机网络环境影响）workers.dev 连接失败、被解析到异常 IP；自定义域名与 github.io 返回 200。自定义域名走 Cloudflare 免费版（非中国网络），是当前相对可用的入口；面向中国大陆用户仍需用多地手机网络实测，稳定方案需国内备案节点。
+
+### 2027-01-01 阶段 2（完成，等待用户验收）
+
+本阶段新增/修改（只做阶段 2 范围，未实现敌人、目标、撤离、画质档位等后续内容）：
+
+- 角色与动画素材：KayKit Rogue Hooded（CC0）+ KayKit Character Animations 1.1（CC0，均为 Kay Lousberg）。`assets/models/characters/kaykit/rogue_hooded.glb` 为游戏内角色；`tools/asset_sources/kaykit/` 保留三个 Rig_Medium 动画源 GLB；`tools/build_player_animations.gd` 生成 `assets/models/animations/kaykit/player_animations.res`（`stealth/idle`、`stealth/walk`、`stealth/run`、`stealth/crouch_idle`、`stealth/crouch_walk`，全部循环），`tools/verify_player_animations.gd` 校验轨道绑定和骨骼偏转。来源、修改说明与许可证见 `CREDITS.md`，许可证文本在 `licenses/`。
+- 玩家：`scripts/player/player.gd` + `scenes/player/player.tscn`。CharacterBody3D 胶囊碰撞（半径 0.33、高 1.70，layer/mask 1）；WASD/方向键输入按固定斜 45° 相机平面投影（屏幕右 = (0.707, 0, -0.707)，屏幕前 = (-0.707, 0, -0.707)），角色朝向随移动方向转动；站立 3.4 m/s、蹲下 1.8 m/s、奔跑 5.6 m/s；C 切换蹲下、Shift 切换奔跑（互斥）；移动时播放对应动画（待机/行走/奔跑/蹲下待机/蹲行），0.15s 交叉切换。
+- 噪音半径：蹲行 1.2 米、行走 3.0 米、奔跑 5.5 米，仅在移动时产生；当前阶段只在 HUD 显示，声音事件系统留待后续。
+- 相机：`scripts/game/iso_camera_rig.gd`，正交投影尺寸 11、旋转 (-45°, 45°, 0)、偏移 (10, 14.142, 10)，以 8.0 平滑系数跟随玩家（含 0.9 米高度偏移），固定不旋转。
+- 测试场地：`scripts/game/training_yard.gd` + `scenes/game/training_yard.tscn` + `config/level_config.gd`。24×18 地面（世界空间网格 shader `assets/materials/floor_grid.gdshader`）、4 面外墙 + 4 段内矮墙（StaticBody3D + 碰撞体、顶部亮条）、3 个箱子、2 个油桶、方向光实时阴影（2 splits，最大距离 45）与环境光；用于验证移动/碰撞/镜头，不是最终第一关。
+- HUD 与触屏：`scripts/ui/hud.gd` + `scenes/ui/hud.tscn` + `scripts/ui/virtual_joystick.gd`。左上状态面板显示“移动模式 / 动作 / 噪音”，底部键位提示带底板；左下虚拟摇杆（260×260，半径 90，死区 0.12），右下“蹲下”“奔跑”按钮（240×92，切换式高亮）；`DisplayServer.is_touchscreen_available()` 自动决定是否显示触控层，F9 可强制切换；底部提示与按钮在手机上清晰可点。
+- 调试：F3 打开右上调试面板（状态、动画资源、位置、水平速度、碰撞胶囊参数、噪音半径、触屏界面），同时在角色位置显示红色半透明碰撞胶囊；`--debug` 命令行参数可默认开启。
+- 配置与输入：`config/movement_config.gd`（速度/加速度/减速度/转向/重力/胶囊/噪音半径/动画名与混合时间）、`config/camera_config.gd`、`config/level_config.gd`；`scripts/core/input_setup.gd` 运行时注册输入动作（WASD+方向键、C、Shift、F3、F9）。
+- 主菜单：`scenes/main.tscn` 标题更新为“潜行 · 0.1 原型 / 阶段 2”，`scripts/main.gd` 点击“开始”切换到训练场（`res://scenes/game/training_yard.tscn`）；训练场内 Esc 返回主菜单。
+- 字体：重新运行 `tools/subset_font.py`，当前子集 442 字符、其中 313 汉字，`assets/fonts/NotoSansSC-Subset.otf` 136,792 字节；新增文字后需再次运行。
+
+验证记录（本机 2027-01-01）：
+
+- `godot --headless --path . --import` → exit 0；`godot --headless --path . --quit-after 5` → exit 0。
+- `godot --headless --fixed-fps 60 --path . --script tools/smoke_test.gd` → `SMOKE_OK`、exit 0（主菜单标题/按钮/状态，按下后切换 `current_scene=TrainingYard`）。
+- `godot --headless --fixed-fps 60 --path . --script tools/stage2_test.gd` → `PASS=80 FAIL=0`、`STAGE2_OK`、exit 0。覆盖：相机正交/旋转/方向/跟随误差 0.0001；输入动作注册与 WASD+方向键绑定；站立/蹲下/奔跑速度、噪音、动画与 HUD 文字（实测 3.4/1.8/5.6 m/s，噪音 3.0/1.2/5.5 米）；触屏按钮接线与高亮；调试面板与碰撞胶囊显隐；触控层自动/强制显隐；真实 `InputEventScreenTouch` 摇杆输入驱动移动；矮墙/外墙碰撞（x=2.819、z=1.774、x=11.069、z=-8.069，最终 y=0.001）。
+- Web 导出：`godot --headless --path . --export-release "Web" build/web/index.html` → exit 0；`index.html` 中 `GODOT_THREADS_ENABLED = false`；未压缩总计 33,943,227 B（index.wasm 32,012,415、index.js 282,807、index.pck 1,593,240、index.html 5,441、音频 worklets 10,266、图标 39,058）。许可证已复制到 `build/web/licenses/` 并随构建发布。
+- 浏览器实测（Chrome 159 无头 + CDP，本地 `python -m http.server` 服务 build/web，1280×720）：桌面模式（maxTouchPoints=0）从主菜单点击“开始”进入训练场；按住 W 行走、C 蹲行、Shift+W 奔跑时 HUD 的移动模式/动作/噪音实时正确（站立/行走/中 3.0 米、蹲下/蹲行/小 1.2 米、奔跑/奔跑/大 5.5 米）；F3 显示调试面板与碰撞胶囊；Esc 返回主菜单。手机模拟（`Emulation.setTouchEmulationEnabled` maxTouchPoints=5、mobile 视口）：触控层自动显示，真实触摸事件拖动虚拟摇杆可移动，点击“蹲下”“奔跑”按钮能切换模式并高亮，状态与动画同步更新。无脚本报错；仅有 WebGL ReadPixels 性能提示与音频需用户手势的提示（无害）。
+- 验收截图（本地 `build/`，不入库）：`final-menu.png`、`final-desktop-yard.png`、`final-desktop-walk.png`、`final-desktop-crouch.png`、`final-desktop-run.png`、`final-desktop-debug.png`、`final-desktop-back-menu.png`、`final-touch-yard.png`、`final-touch-walk.png`、`final-touch-crouch.png`、`final-touch-sprint.png`。
+- 说明：无头测试在 64×64 窗口下 `expand` 拉伸会使逻辑视口变成 1280×1280（摇杆 rect 随视口变化属测试窗口现象）；真实 1280×720 浏览器视口已验证布局正确。角色自带武器网格已在玩家脚本中隐藏；鼠标当前用于 UI 点击与拖动虚拟摇杆（桌面调试），角色位移由键盘/触屏摇杆完成，鼠标瞄准/交互留待后续阶段按需接入。
+- 限制：本阶段场景为测试场地，尚无敌人、警觉条、目标物品、撤离点、胜负界面与画质档位；资源体积为未压缩值，压缩传输体积待线上部署后补充。

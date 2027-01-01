@@ -1,0 +1,37 @@
+extends RefCounted
+## 玩家移动、动画与脚步声数值。
+## 调整阶段 2 的手感只改这里；阶段 3 的敌人听觉会复用 NOISE_*_RADIUS。
+## 速度单位：米/秒；噪音半径单位：米。
+
+const WALK_SPEED := 3.4
+const SPRINT_SPEED := 5.6
+const CROUCH_SPEED := 1.8
+const ACCELERATION := 30.0
+const DECELERATION := 36.0
+const TURN_SPEED := 14.0
+const GRAVITY := 25.0
+
+## 碰撞体与模型比例（KayKit Rogue 原始身高约 2.25，缩放后约 1.8）。
+const MODEL_SCALE := 0.8
+const CAPSULE_RADIUS := 0.33
+const CAPSULE_HEIGHT := 1.7
+const COLLISION_LAYER := 1
+const COLLISION_MASK := 1
+
+## 噪音半径：蹲下最小、奔跑最大。站立行走居中。
+const WALK_NOISE_RADIUS := 3.0
+const SPRINT_NOISE_RADIUS := 5.5
+const CROUCH_NOISE_RADIUS := 1.2
+
+## 玩家动画库中的五个标准片段（见 tools/build_player_animations.gd）。
+const ANIM_LIBRARY_NAME := "stealth"
+const ANIMATION_LIBRARY_PATH := "res://assets/models/animations/kaykit/player_animations.res"
+const ANIM_IDLE := "stealth/idle"
+const ANIM_WALK := "stealth/walk"
+const ANIM_RUN := "stealth/run"
+const ANIM_CROUCH_IDLE := "stealth/crouch_idle"
+const ANIM_CROUCH_WALK := "stealth/crouch_walk"
+const ANIM_BLEND_TIME := 0.15
+
+## 调试碰撞体显示颜色（半透明红色）。
+const DEBUG_CAPSULE_COLOR := Color(1.0, 0.32, 0.32, 0.38)

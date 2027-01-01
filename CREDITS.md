@@ -14,7 +14,23 @@
 
 ## 3D 模型与动画
 
-- 尚未引入（第 2 阶段开始添加，仅使用授权明确的免费素材，优先 CC0；CC-BY 素材在此署名）。
+- 仅使用授权明确的免费素材，优先 CC0；CC-BY 素材在此署名。
+
+### KayKit Character Pack: Adventurers 1.0 — Rogue Hooded（阶段 2 引入）
+
+- 作者：Kay Lousberg（KayKit）
+- 文件：`assets/models/characters/kaykit/rogue_hooded.glb`（原始包中的 `Characters/gltf/Rogue_Hooded.glb`，另有 Godot 导入生成的贴图 `rogue_hooded_rogue_texture.png`）
+- 来源：<https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0>（commit `672074b73ba276876a19e8816ecdc5241817ab47`）；官方 itch 页面 <https://kaylousberg.itch.io/kaykit-adventurers>；作者资产页 <https://kaylousberg.com/game-assets>
+- 许可证：CC0 1.0 Universal（Kay Lousberg）— 见 `licenses/KayKit-Adventurers-CC0.txt`
+- 用途：玩家角色模型（低多边形盗贼，游戏内缩放 0.8）。游戏内隐藏了未使用的武器网格（`Knife_Offhand`、`1H_Crossbow`、`2H_Crossbow`、`Knife`、`Throwable`）；该包自带的 76 个动画未在游戏内使用，改由下方动画包驱动。
+
+### KayKit Character Animations 1.1（阶段 2 引入）
+
+- 作者：Kay Lousberg（KayKit）
+- 文件：`tools/asset_sources/kaykit/rig_medium_general.glb`、`rig_medium_movement_basic.glb`、`rig_medium_movement_advanced.glb`（来自官方包 `Animations/gltf/Rig_Medium/`，仅作为生成源，不参与游戏导出）；游戏内使用的 `assets/models/animations/kaykit/player_animations.res` 由 `tools/build_player_animations.gd` 合并生成
+- 来源：<https://kaylousberg.com/game-assets/character-animations>；下载包 <https://kaylousberg.itch.io/kaykit-character-animations>（Free 1.1）
+- 许可证：CC0 1.0 Universal（Kay Lousberg）— 见 `licenses/KayKit-Character-Animations-CC0.txt`
+- 修改说明：从上述三个 GLB 中抽取 `Idle_A`、`Walking_A`、`Running_A`、`Crouching`、`Sneaking` 五段动画，重命名并循环化为 `stealth/idle`、`stealth/walk`、`stealth/run`、`stealth/crouch_idle`、`stealth/crouch_walk`，轨道绑定到 Rogue_Hooded 的骨架（同为 KayKit Rig_Medium）；未改变原素材许可条款。
 
 ## 音效 / 音乐
 
