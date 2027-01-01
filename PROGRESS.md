@@ -31,7 +31,9 @@
 - Web 导出：清理旧 `build/web` 后 `--export-release "Web" build/web/index.html` → exit 0；`GODOT_THREADS_ENABLED=false`；12 个文件，含 `licenses/` 合计 35,353,663 B（index.wasm 32,012,415、index.pck 2,996,936、index.js 282,807、index.html 5,441 等），未压缩 ≤ 40 MB；许可证已复制到 `build/web/licenses/`。
 - 本地浏览器实测（Chrome 159 无头 + CDP，1280×720，本地 8769 端口服务，CDP 9236）：主菜单显示“阶段 4 / 阶段 4：追击 · 搜索 · 返回 · 被抓”，点击开始进入训练场；控制玩家走到 (3.98, 0.95) 后敌人巡逻进入视野并完成发现 → 追击 → 抓捕，画面显示“任务失败 / 你被敌人抓住了”及“重新开始/返回主菜单”按钮，HUD 显示“敌人：追击！警觉 100%”；点击“重新开始”回到新的训练场（HUD“敌人：巡逻 警觉 0%”）；再次触发被捕获后点击“返回主菜单”回到阶段 4 主菜单；控制台仅 Godot/OpenGL 信息，无脚本错误。
 - 验收截图（本地 `build/`，不入库）：`stage4-menu.png`、`stage4-yard.png`、`stage4-failure.png`（失败遮罩）、`stage4-restarted.png`（重新开始后的训练场）、`stage4-failure-2.png`（第二次被捕获）、`stage4-back-menu.png`（返回主菜单）；过程截图 `s4-dbg-0..4.png`、`s4-wait-1..3.png`。
-- 提交与推送：阶段 4 提交见下方交付记录。
+- 提交与推送：阶段 4 提交 `692a175`「阶段4: 追击/搜索/返回与1秒抓捕、失败界面与重新开始」已推送到 `main`；GitHub Actions 运行 `53129609441` 的 build 与 deploy 全部步骤成功。
+- 线上验收（Chrome 159 无头 + CDP，1280×720，`https://ikun-god.ccwu.cc/?v=stage4`）：主菜单显示“阶段 4 / 阶段 4：追击 · 搜索 · 返回 · 被抓”，点击“开始”进入训练场正常；控制玩家移动到巡逻视野后敌人进入追击并完成 1 秒抓捕，页面显示“任务失败 / 你被敌人抓住了”遮罩与“重新开始 / 返回主菜单”按钮（HUD 为“敌人：追击！警觉 100%”）；点击“重新开始”回到新训练场（HUD“敌人：巡逻 警觉 0%”）。控制台仅 Godot/OpenGL 信息与无头环境 WebGL ReadPixels 性能提示，无脚本报错。截图：`build/online-stage4-menu.png`、`online-stage4-yard.png`、`online-stage4-failure-clean.png`、`online-stage4-restarted.png`（验收产物，不入库）。
+- 按用户要求精简验证：阶段 4 不再重复测量线上压缩传输体积（阶段 3 实测线上约 12.68 MB，本阶段仅 index.pck 增加约 18 KB；未压缩 35.35 MB 已记录）；阶段 5 做首屏加载与性能验收时统一实测。
 
 ### 2027-01-01 阶段 3 修复：区块边缘跑动闪烁（待用户确认）
 
