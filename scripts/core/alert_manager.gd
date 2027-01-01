@@ -1,7 +1,7 @@
 extends Node
-## 全局警戒管理器（架构预留 + 阶段 3 最小实现）：
+## 全局警戒管理器（架构预留 + 阶段 3/4 最小实现）：
 ## 敌人登记自己并上报警觉值，HUD/调试/后续通缉星级统一从这里读取全局警戒。
-## 阶段 3 只汇总“最高警觉值 / 发现数量 / 敌人数量”，不驱动任何追击或失败逻辑。
+## 目前只汇总“最高警觉值 / 已发现或追击搜索的敌人数量 / 敌人数量”，不驱动通缉星级。
 
 var _enemies: Array = []
 
@@ -34,11 +34,13 @@ func get_global_alert() -> float:
 	return highest
 
 
-## 已进入“发现(!)”状态的敌人数量。
+## 已进入发现/追击/搜索（敌对）状态的敌人数量。
 func get_discovered_count() -> int:
 	var count := 0
 	for enemy in _get_valid_enemies():
-		if enemy.has_method("is_discovered") and bool(enemy.call("is_discovered")):
+		if enemy.has_method("is_hostile") and bool(enemy.call("is_hostile")):
+			count += 1
+		elif enemy.has_method("is_discovered") and bool(enemy.call("is_discovered")):
 			count += 1
 	return count
 

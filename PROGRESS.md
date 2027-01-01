@@ -4,13 +4,34 @@
 
 ## 当前状态
 
-- 当前版本：**0.1 潜行核心**（阶段 3 已完成并修复边缘闪烁，等待用户验收）
+- 当前版本：**0.1 潜行核心**（阶段 4 已完成实现与验证，等待用户验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）+ 边缘闪烁修复（墙体/箱子装饰 Trim 去共面、阴影参数入配置、2x MSAA 开启）
-- 下一步：用户确认阶段 3（含闪烁修复）验收后，开始阶段 4（追击、搜索、返回与被抓）；0.2R 随机大地图/事件规划已写入 ROADMAP，未实现、不提前做
+- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证 + 阶段 3（Knight 巡逻敌人、距离+角度+射线遮挡视线、地面视野扇、警觉条 巡逻→起疑?→发现!、蹲下降低上涨、奔跑噪音引敌调查、全局警戒管理器与统一声音事件、F3 调试射线与敌人信息）+ 边缘闪烁修复（墙体/箱子装饰 Trim 去共面、阴影参数入配置、2x MSAA 开启）+ 阶段 4（追击/搜索/返回/巡逻完整状态流转、近身持续 1 秒抓捕、任务失败界面、重新开始/返回主菜单、抓捕进度提示与调试信息；验证流程精简为单一冒烟测试）
+- 下一步：用户确认阶段 4 验收后，开始阶段 5（目标物品、撤离点、胜负界面、第一关画质高低档与完整通关）；0.2R 随机大地图/事件规划已写入 ROADMAP，未实现、不提前做
 
 ## 阶段记录
+
+### 2027-01-01 阶段 4（完成，等待用户验收）
+
+本阶段新增/修改（只做阶段 4 范围；未实现目标物品、撤离点、胜利界面与画质档位）：
+
+- 敌人状态机：`scripts/enemy/enemy.gd` 的 State 增加 CHASE / SEARCH / RETURN；完整流转 巡逻 → 起疑(?) → 发现(!)（0.45 秒反应）→ 追击 → 丢失视线 0.7 秒后搜索（5 秒，围绕最后目击位置左右扫描 55°）→ 返回最近巡逻点 → 巡逻。追击中丢弃目标会回到最后目击点搜索；返回途中警觉升高或听到噪音会重新转入对应状态。新增 `capture_progress_changed`、`captured_player` 信号；视野扇随状态显示 青/黄/红/橙/蓝；头顶 UI 支持 `?`、`!`、`?`（搜索）、`…`（返回）；搜索期间忽略噪音；速度达到 `RUN_ANIM_THRESHOLD=2.2` 时播放 run 动画。
+- 抓捕：仅在 CHASE 状态、与玩家距离 ≤ 1.15 米且视线可见时累积；连续满 1.0 秒判定被抓并发出 `captured_player`；离开距离或视线立即清零；不是进入视野就失败。
+- 配置：`config/enemy_config.gd` 新增 `CHASE_SPEED=3.0`、`SEARCH_SPEED=2.2`、`RETURN_SPEED=1.7`、`DISCOVERY_REACTION_SECONDS=0.45`、`CHASE_LOSE_SIGHT_SECONDS=0.7`、`SEARCH_DURATION_SECONDS=5.0`、`SEARCH_ARRIVE_DISTANCE=0.6`、`SEARCH_SCAN_HALF_ANGLE_DEGREES=55.0`、`SEARCH_SCAN_SPEED_DEGREES=60.0`、`RETURN_ARRIVE_DISTANCE=0.35`、`CAPTURE_DISTANCE=1.15`、`CAPTURE_HOLD_SECONDS=1.0`、`ANIM_RUN`、`RUN_ANIM_THRESHOLD` 及新状态颜色；所有阈值集中在配置中。
+- 全局警戒：`scripts/core/alert_manager.gd` 的发现敌人数统计改为调用敌人的 `is_hostile()`（含 DISCOVERED / CHASE / SEARCH）。
+- 失败界面与提示：`scripts/ui/hud.gd` 新增 `restart_requested`、`menu_requested` 信号；抓捕时顶部显示“敌人正在抓捕你！快跑！”和进度条；被捕后显示全屏“任务失败”遮罩（“你被敌人抓住了”“重新开始”“返回主菜单”两个大按钮，重新开始按钮带焦点高亮）；调试面板显示抓捕进度；HUD 状态栏在追击/搜索/返回时同步显示。
+- 关卡与主菜单：`scripts/game/training_yard.gd` 连接敌人 `captured_player`；被捕获后禁用玩家输入、清空摇杆输入、冻结所有敌人、显示失败界面；重新开始 = 重新加载训练场，返回主菜单 = 切回主菜单；Esc 仍可返回主菜单。`scripts/main.gd` / `scenes/main.tscn` 更新为“阶段 4 / 阶段 4：追击 · 搜索 · 返回 · 被抓”。
+- 字体：`tools/subset_font.py` 重新裁剪（573 字符 / 443 汉字 / `assets/fonts/NotoSansSC-Subset.otf` 168,288 B）。
+- 验证流程精简（按用户 2027-01-01 要求）：删除 `tools/stage2_test.gd`、`tools/stage3_test.gd`、`tools/verify_player_animations.gd`；只保留一个轻量 `tools/smoke_test.gd`（39 项断言）以及资源流程脚本 `tools/build_player_animations.gd`、`tools/subset_font.py`；阶段末只做一次导出与一次线上验收，不再重复跑旧测试和多轮复核。
+
+验证记录（本机 2027-01-01）：
+
+- `python tools/subset_font.py` → exit 0（573 字符 / 443 汉字 / 168,288 B）；`godot --headless --path . --import` → exit 0；`godot --headless --fixed-fps 60 --path . --script tools/smoke_test.gd` → `PASS=39 FAIL=0`、`SMOKE_OK`、exit 0。覆盖：巡逻→起疑→发现→追击→搜索→返回→巡逻、近身持续 1 秒抓捕、失败界面、重新开始回到新训练场、返回主菜单。
+- Web 导出：清理旧 `build/web` 后 `--export-release "Web" build/web/index.html` → exit 0；`GODOT_THREADS_ENABLED=false`；12 个文件，含 `licenses/` 合计 35,353,663 B（index.wasm 32,012,415、index.pck 2,996,936、index.js 282,807、index.html 5,441 等），未压缩 ≤ 40 MB；许可证已复制到 `build/web/licenses/`。
+- 本地浏览器实测（Chrome 159 无头 + CDP，1280×720，本地 8769 端口服务，CDP 9236）：主菜单显示“阶段 4 / 阶段 4：追击 · 搜索 · 返回 · 被抓”，点击开始进入训练场；控制玩家走到 (3.98, 0.95) 后敌人巡逻进入视野并完成发现 → 追击 → 抓捕，画面显示“任务失败 / 你被敌人抓住了”及“重新开始/返回主菜单”按钮，HUD 显示“敌人：追击！警觉 100%”；点击“重新开始”回到新的训练场（HUD“敌人：巡逻 警觉 0%”）；再次触发被捕获后点击“返回主菜单”回到阶段 4 主菜单；控制台仅 Godot/OpenGL 信息，无脚本错误。
+- 验收截图（本地 `build/`，不入库）：`stage4-menu.png`、`stage4-yard.png`、`stage4-failure.png`（失败遮罩）、`stage4-restarted.png`（重新开始后的训练场）、`stage4-failure-2.png`（第二次被捕获）、`stage4-back-menu.png`（返回主菜单）；过程截图 `s4-dbg-0..4.png`、`s4-wait-1..3.png`。
+- 提交与推送：阶段 4 提交见下方交付记录。
 
 ### 2027-01-01 阶段 3 修复：区块边缘跑动闪烁（待用户确认）
 

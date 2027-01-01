@@ -1,11 +1,14 @@
 extends RefCounted
-## 阶段 3 敌人配置：巡逻移动、视野/视线、警觉条、听觉与调试显示数值全部集中在这里。
+## 阶段 4 敌人配置：巡逻、视野/视线、警觉条、听觉、追击/搜索/返回、抓捕与调试显示数值全部集中在这里。
 ## 视野范围、警觉条上涨/下降、蹲下系数、噪音调查时间等调整只改本文件。
 ## 坐标与长度单位：米；角度单位：度；时间单位：秒；警觉值范围 0..1。
 
 # ---- 移动与物理 ----
 const PATROL_SPEED := 1.55
 const INVESTIGATE_SPEED := 2.1
+const CHASE_SPEED := 3.0
+const SEARCH_SPEED := 2.2
+const RETURN_SPEED := 1.7
 const MOVE_ACCELERATION := 16.0
 const MOVE_DECELERATION := 20.0
 const GRAVITY := 25.0
@@ -26,6 +29,8 @@ const ANIM_LIBRARY_NAME := "stealth"
 const ANIMATION_LIBRARY_PATH := "res://assets/models/animations/kaykit/player_animations.res"
 const ANIM_IDLE := "stealth/idle"
 const ANIM_WALK := "stealth/walk"
+const ANIM_RUN := "stealth/run"
+const RUN_ANIM_THRESHOLD := 2.2
 const ANIM_BLEND_TIME := 0.15
 
 # ---- 视野与视线判断 ----
@@ -46,6 +51,9 @@ const VISION_PLANE_HEIGHT := 0.045
 const VISION_COLOR_PATROL := Color(0.35, 0.82, 0.96, 0.26)
 const VISION_COLOR_SUSPICIOUS := Color(1.0, 0.82, 0.30, 0.34)
 const VISION_COLOR_DISCOVERED := Color(1.0, 0.32, 0.26, 0.38)
+const VISION_COLOR_CHASE := Color(1.0, 0.22, 0.18, 0.42)
+const VISION_COLOR_SEARCH := Color(1.0, 0.62, 0.25, 0.36)
+const VISION_COLOR_RETURN := Color(0.45, 0.76, 0.95, 0.24)
 const VISION_EDGE_ALPHA_FACTOR := 0.45
 const DEBUG_RAY_COLOR := Color(0.55, 0.92, 1.0, 0.9)
 const DEBUG_CAPSULE_COLOR := Color(1.0, 0.32, 0.32, 0.38)
@@ -62,6 +70,22 @@ const SUSPICION_THRESHOLD := 0.35
 const DISCOVERY_THRESHOLD := 1.0
 const DISCOVERED_EXIT_THRESHOLD := 0.65
 const SUSPICION_EXIT_THRESHOLD := 0.06
+
+# ---- 阶段 4：发现反应、追击、搜索、返回与抓捕 ----
+## 发现(!) 到开始追击的反应停顿；露出破绽的窗口。
+const DISCOVERY_REACTION_SECONDS := 0.45
+## 追击中丢失视线后的宽限时间（继续冲向最后目击点），超过后进入搜索。
+const CHASE_LOSE_SIGHT_SECONDS := 0.7
+## 搜索持续时间，超时后返回巡逻路线。
+const SEARCH_DURATION_SECONDS := 5.0
+## 搜索时到达最后目击点的判定距离，以及原地张望的摆头半角与速度。
+const SEARCH_ARRIVE_DISTANCE := 0.6
+const SEARCH_SCAN_HALF_ANGLE_DEGREES := 55.0
+const SEARCH_SCAN_SPEED_DEGREES := 60.0
+const RETURN_ARRIVE_DISTANCE := 0.35
+## 近身距离与持续被抓时间：进入范围后必须连续累计满 1 秒才算抓住；离开/被遮挡即清零。
+const CAPTURE_DISTANCE := 1.15
+const CAPTURE_HOLD_SECONDS := 1.0
 
 # ---- 听觉（奔跑等脚步噪音会引来敌人） ----
 ## 每听到一次噪音事件，警觉值至少增加/最多抬升的量与上限（听觉不会直接到“发现”）。
@@ -80,6 +104,9 @@ const ALERT_BAR_FILL_COLORS := [
 	Color(0.35, 0.82, 0.96, 0.9),
 	Color(1.0, 0.82, 0.30, 0.95),
 	Color(1.0, 0.32, 0.26, 0.95),
+	Color(1.0, 0.20, 0.16, 0.98),
+	Color(1.0, 0.62, 0.25, 0.95),
+	Color(0.55, 0.80, 0.98, 0.88),
 ]
 const ALERT_ICON_FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 const ALERT_ICON_FONT_SIZE := 96
@@ -88,6 +115,10 @@ const ALERT_ICON_OFFSET_Y := 0.34
 const ALERT_ICON_TEXT_PATROL := ""
 const ALERT_ICON_TEXT_SUSPICIOUS := "?"
 const ALERT_ICON_TEXT_DISCOVERED := "!"
+const ALERT_ICON_TEXT_SEARCH := "?"
+const ALERT_ICON_TEXT_RETURN := "…"
 const ALERT_ICON_COLOR_PATROL := Color(0.92, 0.96, 1.0, 0.95)
 const ALERT_ICON_COLOR_SUSPICIOUS := Color(1.0, 0.86, 0.35, 1.0)
 const ALERT_ICON_COLOR_DISCOVERED := Color(1.0, 0.36, 0.30, 1.0)
+const ALERT_ICON_COLOR_SEARCH := Color(1.0, 0.78, 0.35, 1.0)
+const ALERT_ICON_COLOR_RETURN := Color(0.72, 0.88, 1.0, 0.95)

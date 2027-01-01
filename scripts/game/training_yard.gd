@@ -1,6 +1,7 @@
 extends Node3D
-## 阶段 2/3 测试场地：按 config/level_config.gd 生成地面、墙、箱子、油桶、灯光、
-## 玩家/相机/HUD 与巡逻敌人。所有可调数值集中在 config/*.gd。
+## 阶段 2-4 测试场地：按 config/level_config.gd 生成地面、墙、箱子、油桶、灯光、
+## 玩家/相机/HUD 与巡逻敌人；阶段 4 增加被抓失败界面、重新开始与返回主菜单。
+## 所有可调数值集中在 config/*.gd。
 
 const Cfg = preload("res://config/level_config.gd")
 const InputSetup = preload("res://scripts/core/input_setup.gd")
@@ -9,6 +10,7 @@ const CameraRigScript = preload("res://scripts/game/iso_camera_rig.gd")
 const HudScript = preload("res://scripts/ui/hud.gd")
 const EnemyScene = preload("res://scenes/enemy/enemy.tscn")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
+const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
 
 @onready var player: PlayerScript = $Player
@@ -17,6 +19,7 @@ const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
 
 var _materials := {}
 var _enemies: Array = []
+var _game_over := false
 
 
 func _ready() -> void:
@@ -29,6 +32,10 @@ func _ready() -> void:
 	_place_player()
 	_spawn_enemies()
 	hud.setup(player, camera_rig, _enemies)
+	if not hud.restart_requested.is_connected(_on_restart_requested):
+		hud.restart_requested.connect(_on_restart_requested)
+	if not hud.menu_requested.is_connected(_on_menu_requested):
+		hud.menu_requested.connect(_on_menu_requested)
 	_apply_cmdline_options()
 
 
@@ -45,6 +52,33 @@ func _apply_cmdline_options() -> void:
 		elif arg == "--debug":
 			if not hud.is_debug_visible():
 				hud.toggle_debug()
+
+
+func _on_enemy_captured() -> void:
+	if _game_over:
+		return
+	_game_over = true
+	player.input_enabled = false
+	player.velocity = Vector3.ZERO
+	player.clear_joystick_input()
+	for enemy in _enemies:
+		if enemy != null and is_instance_valid(enemy):
+			enemy.set_physics_process(false)
+	hud.show_failure()
+
+
+func _on_restart_requested() -> void:
+	_game_over = false
+	get_tree().change_scene_to_file(TRAINING_YARD_SCENE)
+
+
+func _on_menu_requested() -> void:
+	_game_over = false
+	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+
+
+func is_game_over() -> bool:
+	return _game_over
 
 
 func _build_environment() -> void:
@@ -267,6 +301,8 @@ func _spawn_enemies() -> void:
 		var start_yaw: float = float(spawn_data.get("yaw_degrees", 0.0))
 		var patrol: Array = spawn_data["patrol_points"]
 		enemy.call("configure", start_pos, start_yaw, patrol, player)
+		if enemy.has_signal("captured_player"):
+			enemy.connect("captured_player", _on_enemy_captured)
 		_enemies.append(enemy)
 
 

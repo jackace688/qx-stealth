@@ -1,7 +1,10 @@
 extends CanvasLayer
-## 阶段 2/3 调试/触屏 HUD：状态文字、敌人警戒摘要、桌面键位提示、虚拟摇杆、
-## 蹲下/奔跑按钮、F3 调试面板（含敌人状态/警觉/视线与射线数）。
+## 阶段 2-4 调试/触屏 HUD：状态文字、敌人警戒摘要、抓捕进度条、失败界面、
+## 桌面键位提示、虚拟摇杆、蹲下/奔跑按钮、F3 调试面板（含敌人状态/警觉/视线与射线数）。
 ## 界面全部用脚本构建，字体使用项目内置的 Noto Sans SC 子集（新增文字后需重跑 tools/subset_font.py）。
+
+signal restart_requested
+signal menu_requested
 
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 const JOYSTICK_SCRIPT := preload("res://scripts/ui/virtual_joystick.gd")
@@ -28,8 +31,14 @@ var _crouch_button: Button
 var _sprint_button: Button
 var _debug_panel: PanelContainer
 var _debug_label: Label
+var _capture_panel: PanelContainer
+var _capture_bar: ProgressBar
+var _failure_overlay: Control
+var _restart_button: Button
+var _menu_button: Button
 
 var _debug_visible := false
+var _failure_visible := false
 var _force_touch_mode := -1  # -1 自动(按触摸屏能力)，0 强制隐藏，1 强制显示
 var _touch_layer_shown := false
 
@@ -59,6 +68,7 @@ func _process(_delta: float) -> void:
 	_update_status_text()
 	if _debug_visible:
 		_update_debug_text()
+	_update_capture_ui()
 	_apply_touch_visibility()
 
 
@@ -122,6 +132,65 @@ func get_crouch_button() -> Button:
 
 func get_sprint_button() -> Button:
 	return _sprint_button
+
+
+func get_capture_bar() -> ProgressBar:
+	return _capture_bar
+
+
+func get_capture_panel() -> PanelContainer:
+	return _capture_panel
+
+
+func get_failure_overlay() -> Control:
+	return _failure_overlay
+
+
+func get_restart_button() -> Button:
+	return _restart_button
+
+
+func get_menu_button() -> Button:
+	return _menu_button
+
+
+func is_failure_visible() -> bool:
+	return _failure_visible
+
+
+func show_failure() -> void:
+	_failure_visible = true
+	if _failure_overlay != null:
+		_failure_overlay.visible = true
+	if _capture_panel != null:
+		_capture_panel.visible = false
+	if _joystick != null:
+		_joystick.reset_value()
+	if _restart_button != null:
+		_restart_button.grab_focus()
+
+
+func hide_failure() -> void:
+	_failure_visible = false
+	if _failure_overlay != null:
+		_failure_overlay.visible = false
+
+
+func _update_capture_ui() -> void:
+	if _capture_panel == null:
+		return
+	if _failure_visible:
+		_capture_panel.visible = false
+		return
+	var progress := 0.0
+	for enemy in _enemies:
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		if enemy.has_method("get_capture_progress"):
+			progress = maxf(progress, float(enemy.call("get_capture_progress")))
+	_capture_panel.visible = progress > 0.001
+	if _capture_panel.visible and _capture_bar != null:
+		_capture_bar.value = clampf(progress * 100.0, 0.0, 100.0)
 
 
 func _auto_touch_enabled() -> bool:
@@ -232,6 +301,10 @@ func _enemy_debug_text() -> String:
 			String(enemy.call("get_vision_status_text")),
 			int(enemy.call("get_debug_ray_count")),
 		]
+		if enemy.has_method("get_capture_progress"):
+			var capture_progress: float = float(enemy.call("get_capture_progress"))
+			if capture_progress > 0.001:
+				text += "  抓捕进度：%d%%\n" % int(round(capture_progress * 100.0))
 	if index == 0:
 		return "敌人：无"
 	return text
@@ -269,6 +342,14 @@ func _on_sprint_pressed() -> void:
 func _on_joystick_changed(value: Vector2) -> void:
 	if _player != null and is_instance_valid(_player):
 		_player.set_joystick_input(value)
+
+
+func _on_restart_pressed() -> void:
+	restart_requested.emit()
+
+
+func _on_menu_pressed() -> void:
+	menu_requested.emit()
 
 
 # ---------------- 界面构建 ----------------
@@ -309,7 +390,34 @@ func _build_ui() -> void:
 	_debug_label.custom_minimum_size = Vector2(470.0, 0.0)
 	_debug_panel.add_child(_debug_label)
 	_root.add_child(_debug_panel)
-	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 400.0))
+	_place(_debug_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-510.0, 20.0, 486.0, 430.0))
+
+	# 顶部居中：抓捕进度
+	_capture_panel = PanelContainer.new()
+	_capture_panel.name = "CapturePanel"
+	_capture_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capture_panel.add_theme_stylebox_override("panel", _panel_style())
+	var capture_box := VBoxContainer.new()
+	capture_box.add_theme_constant_override("separation", 8)
+	_capture_panel.add_child(capture_box)
+	var capture_label := _make_label("敌人正在抓捕你！快跑！", 22, Color(1.0, 0.78, 0.72, 1.0))
+	capture_label.name = "CaptureLabel"
+	capture_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	capture_box.add_child(capture_label)
+	_capture_bar = ProgressBar.new()
+	_capture_bar.name = "CaptureBar"
+	_capture_bar.min_value = 0.0
+	_capture_bar.max_value = 100.0
+	_capture_bar.value = 0.0
+	_capture_bar.show_percentage = false
+	_capture_bar.custom_minimum_size = Vector2(400.0, 18.0)
+	_capture_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capture_bar.add_theme_stylebox_override("background", _capture_bar_style(false))
+	_capture_bar.add_theme_stylebox_override("fill", _capture_bar_style(true))
+	capture_box.add_child(_capture_bar)
+	_root.add_child(_capture_panel)
+	_place(_capture_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 18.0, 460.0, 96.0))
+	_capture_panel.visible = false
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(
@@ -360,6 +468,62 @@ func _build_ui() -> void:
 	_touch_layer.add_child(touch_hint)
 	_place(touch_hint, 0.5, 1.0, 0.5, 1.0, Rect2(-260.0, -76.0, 520.0, 40.0))
 
+	# 失败界面（最上层）
+	_failure_overlay = Control.new()
+	_failure_overlay.name = "FailureOverlay"
+	_failure_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_failure_overlay)
+	_failure_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_failure_overlay.visible = false
+
+	var dim := ColorRect.new()
+	dim.name = "Dim"
+	dim.color = Color(0.01, 0.02, 0.03, 0.76)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_failure_overlay.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var center := CenterContainer.new()
+	center.name = "Center"
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_failure_overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var failure_panel := PanelContainer.new()
+	failure_panel.name = "FailurePanel"
+	failure_panel.add_theme_stylebox_override("panel", _failure_panel_style())
+	center.add_child(failure_panel)
+
+	var failure_box := VBoxContainer.new()
+	failure_box.add_theme_constant_override("separation", 18)
+	failure_panel.add_child(failure_box)
+
+	var title := _make_label("任务失败", 46, Color(1.0, 0.86, 0.82, 1.0))
+	title.name = "Title"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	failure_box.add_child(title)
+
+	var message := _make_label("你被敌人抓住了", 24, COLOR_MUTED)
+	message.name = "Message"
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	failure_box.add_child(message)
+
+	var buttons := HBoxContainer.new()
+	buttons.name = "Buttons"
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 20)
+	failure_box.add_child(buttons)
+
+	_restart_button = _make_action_button("重新开始")
+	_restart_button.name = "RestartButton"
+	_restart_button.pressed.connect(_on_restart_pressed)
+	buttons.add_child(_restart_button)
+
+	_menu_button = _make_action_button("返回主菜单")
+	_menu_button.name = "MenuButton"
+	_menu_button.pressed.connect(_on_menu_pressed)
+	buttons.add_child(_menu_button)
+
 
 func _place(control: Control, anchor_left: float, anchor_top: float, anchor_right: float, anchor_bottom: float, offsets: Rect2) -> void:
 	control.anchor_left = anchor_left
@@ -380,6 +544,26 @@ func _make_label(text: String, font_size: int, color: Color) -> Label:
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	return label
+
+
+func _make_action_button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_ALL
+	button.custom_minimum_size = Vector2(260.0, 84.0)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if _font != null:
+		button.add_theme_font_override("font", _font)
+	button.add_theme_font_size_override("font_size", 30)
+	button.add_theme_color_override("font_color", COLOR_TEXT)
+	button.add_theme_color_override("font_hover_color", COLOR_TEXT)
+	button.add_theme_color_override("font_pressed_color", COLOR_DARK_TEXT)
+	button.add_theme_color_override("font_focus_color", COLOR_TEXT)
+	button.add_theme_stylebox_override("normal", _button_style(false))
+	button.add_theme_stylebox_override("hover", _button_style(false, true))
+	button.add_theme_stylebox_override("pressed", _button_style(true))
+	button.add_theme_stylebox_override("focus", _focus_style())
+	return button
 
 
 func _make_touch_button(text: String) -> Button:
@@ -427,6 +611,41 @@ func _panel_style() -> StyleBoxFlat:
 	style.content_margin_right = 18.0
 	style.content_margin_top = 12.0
 	style.content_margin_bottom = 12.0
+	return style
+
+
+func _focus_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.43, 0.82, 0.92, 0.12)
+	style.border_color = Color(0.86, 0.97, 1.0, 0.95)
+	style.set_corner_radius_all(20)
+	style.set_border_width_all(3)
+	return style
+
+
+func _capture_bar_style(filled: bool) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	if filled:
+		style.bg_color = Color(1.0, 0.36, 0.28, 0.96)
+		style.border_color = Color(1.0, 0.72, 0.64, 0.95)
+	else:
+		style.bg_color = Color(0.03, 0.06, 0.09, 0.92)
+		style.border_color = Color(0.43, 0.82, 0.92, 0.35)
+	style.set_corner_radius_all(9)
+	style.set_border_width_all(1)
+	return style
+
+
+func _failure_panel_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.05, 0.07, 0.96)
+	style.border_color = Color(1.0, 0.42, 0.34, 0.72)
+	style.set_corner_radius_all(24)
+	style.set_border_width_all(2)
+	style.content_margin_left = 40.0
+	style.content_margin_right = 40.0
+	style.content_margin_top = 30.0
+	style.content_margin_bottom = 30.0
 	return style
 
 

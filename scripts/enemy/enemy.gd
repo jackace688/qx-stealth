@@ -1,12 +1,14 @@
 extends CharacterBody3D
-## 阶段 3 敌人：路点巡逻、距离+角度+射线视线、警觉条（巡逻 → 起疑 ? → 发现 !）、
-## 地面视野扇形、脚步噪音调查、头顶警觉条与 F3 调试射线/胶囊。
-## 数值全部来自 res://config/enemy_config.gd；阶段 3 暂不实现追击、搜索、返回与抓捕。
+## 阶段 4 敌人：巡逻 → 起疑 ? → 发现 ! → 追击 → 搜索 → 返回；
+## 距离+角度+射线视线、地面视野扇形、脚步噪音调查、近身连续 1 秒抓捕、
+## 头顶警觉条与 F3 调试射线/胶囊。数值全部来自 res://config/enemy_config.gd。
 
 signal alert_changed(alert: float)
 signal state_changed(state: int)
+signal capture_progress_changed(progress: float)
+signal captured_player
 
-enum State { PATROL, SUSPICIOUS, DISCOVERED }
+enum State { PATROL, SUSPICIOUS, DISCOVERED, CHASE, SEARCH, RETURN }
 
 const Cfg = preload("res://config/enemy_config.gd")
 const CameraCfg = preload("res://config/camera_config.gd")
@@ -30,6 +32,20 @@ var _can_see_player := false
 var _vision_status := "无目标"
 var _last_player_distance := 0.0
 var _last_alert_value := -1.0
+var _discovery_timer := 0.0
+var _chase_lost_timer := 0.0
+var _search_timer := 0.0
+var _search_elapsed := 0.0
+var _search_center := Vector3.ZERO
+var _search_center_yaw := 0.0
+var _search_arrived := false
+var _return_target := Vector3.ZERO
+var _return_patrol_index := 0
+var _last_seen_position := Vector3.ZERO
+var _has_last_seen := false
+var _capture_timer := 0.0
+var _last_capture_progress := -1.0
+var _capture_done := false
 
 var _anim_player: AnimationPlayer = null
 var _current_anim := ""
@@ -79,8 +95,9 @@ func _physics_process(delta: float) -> void:
 		player = _find_player()
 	_can_see_player = _check_vision()
 	_update_alert(delta)
-	_update_state()
+	_update_state(delta)
 	_update_movement(delta)
+	_update_capture(delta)
 	_update_animation()
 	_vision_timer -= delta
 	if _vision_timer <= 0.0:
@@ -312,19 +329,17 @@ func _is_player_crouching() -> bool:
 
 
 func _update_alert(delta: float) -> void:
-	if _can_see_player and player != null and is_instance_valid(player):
+	if state == State.DISCOVERED or state == State.CHASE:
+		_set_alert_value(1.0)
+	elif _can_see_player and player != null and is_instance_valid(player):
 		var t: float = clampf(inverse_lerp(Cfg.VIEW_NEAR_DISTANCE, Cfg.VIEW_DISTANCE, _last_player_distance), 0.0, 1.0)
 		var fill_time: float = lerpf(Cfg.ALERT_FILL_TIME_NEAR, Cfg.ALERT_FILL_TIME_FAR, t)
 		var rise_rate: float = 1.0 / maxf(fill_time, 0.001)
 		if _is_player_crouching():
 			rise_rate *= Cfg.CROUCH_ALERT_MULTIPLIER
-		alert = minf(1.0, alert + rise_rate * delta)
+		_set_alert_value(alert + rise_rate * delta)
 	else:
-		alert = maxf(0.0, alert - Cfg.ALERT_DECAY_PER_SECOND * delta)
-
-	if not is_equal_approx(alert, _last_alert_value):
-		_last_alert_value = alert
-		alert_changed.emit(alert)
+		_set_alert_value(alert - Cfg.ALERT_DECAY_PER_SECOND * delta)
 
 	if _investigate_active:
 		_investigate_timer -= delta
@@ -332,7 +347,15 @@ func _update_alert(delta: float) -> void:
 			_investigate_active = false
 
 
-func _update_state() -> void:
+func _set_alert_value(value: float) -> void:
+	var clamped: float = clampf(value, 0.0, 1.0)
+	if not is_equal_approx(clamped, _last_alert_value):
+		_last_alert_value = clamped
+		alert_changed.emit(clamped)
+	alert = clamped
+
+
+func _update_state(delta: float) -> void:
 	var new_state: int = state
 	match state:
 		State.PATROL:
@@ -346,18 +369,96 @@ func _update_state() -> void:
 			elif alert <= Cfg.SUSPICION_EXIT_THRESHOLD and not _investigate_active:
 				new_state = State.PATROL
 		State.DISCOVERED:
-			if alert < Cfg.DISCOVERED_EXIT_THRESHOLD:
+			_discovery_timer -= delta
+			if _discovery_timer <= 0.0:
+				new_state = State.CHASE
+		State.CHASE:
+			if _can_see_player and player != null and is_instance_valid(player):
+				_last_seen_position = Vector3(player.global_position.x, global_position.y, player.global_position.z)
+				_has_last_seen = true
+				_chase_lost_timer = 0.0
+			else:
+				_chase_lost_timer += delta
+				if _chase_lost_timer >= Cfg.CHASE_LOSE_SIGHT_SECONDS:
+					new_state = State.SEARCH
+		State.SEARCH:
+			_search_timer -= delta
+			_search_elapsed += delta
+			if _can_see_player and alert >= Cfg.DISCOVERY_THRESHOLD:
+				new_state = State.DISCOVERED
+			elif _search_timer <= 0.0:
+				new_state = State.RETURN
+		State.RETURN:
+			if alert >= Cfg.DISCOVERY_THRESHOLD:
+				new_state = State.DISCOVERED
+			elif _investigate_active or (alert >= Cfg.SUSPICION_THRESHOLD and _can_see_player):
 				new_state = State.SUSPICIOUS
+			else:
+				var to_return: Vector3 = _return_target - global_position
+				to_return.y = 0.0
+				if to_return.length() <= Cfg.RETURN_ARRIVE_DISTANCE:
+					new_state = State.PATROL
 	if new_state != state:
-		state = new_state
-		_vision_timer = 0.0
-		state_changed.emit(state)
+		_enter_state(new_state)
+
+
+func _enter_state(new_state: int) -> void:
+	var previous_state: int = state
+	state = new_state
+	_vision_timer = 0.0
+	match new_state:
+		State.DISCOVERED:
+			_set_alert_value(1.0)
+			_discovery_timer = Cfg.DISCOVERY_REACTION_SECONDS
+			_chase_lost_timer = 0.0
+			_investigate_active = false
+			if player != null and is_instance_valid(player):
+				_last_seen_position = Vector3(player.global_position.x, global_position.y, player.global_position.z)
+				_has_last_seen = true
+		State.CHASE:
+			_set_alert_value(1.0)
+			_chase_lost_timer = 0.0
+		State.SEARCH:
+			_search_timer = Cfg.SEARCH_DURATION_SECONDS
+			_search_elapsed = 0.0
+			_search_arrived = false
+			_search_center = _last_seen_position if _has_last_seen else global_position
+			_search_center_yaw = _yaw_to(_search_center)
+		State.RETURN:
+			_return_patrol_index = _find_nearest_patrol_point_index()
+			if not _patrol_points.is_empty():
+				_return_target = _patrol_points[_return_patrol_index]
+			else:
+				_return_target = global_position
+			_investigate_active = false
+		State.PATROL:
+			_investigate_active = false
+			_set_alert_value(0.0)
+			if previous_state == State.RETURN:
+				_patrol_index = _return_patrol_index
+			_wait_timer = 0.0
+		_:
+			pass
+	state_changed.emit(state)
+
+
+func _find_nearest_patrol_point_index() -> int:
+	var best_index := 0
+	var best_distance := INF
+	for i in range(_patrol_points.size()):
+		var offset: Vector3 = _patrol_points[i] - global_position
+		offset.y = 0.0
+		var distance_squared: float = offset.length_squared()
+		if distance_squared < best_distance:
+			best_distance = distance_squared
+			best_index = i
+	return best_index
 
 
 func _on_noise_emitted(noise_position: Vector3, radius: float, source: Node) -> void:
 	if source == self:
 		return
-	if state == State.DISCOVERED:
+	if state == State.DISCOVERED or state == State.CHASE or state == State.SEARCH:
 		return
 	var flat := Vector3(noise_position.x - global_position.x, 0.0, noise_position.z - global_position.z)
 	if flat.length() > radius:
@@ -366,10 +467,7 @@ func _on_noise_emitted(noise_position: Vector3, radius: float, source: Node) -> 
 	_investigate_position = Vector3(noise_position.x, global_position.y, noise_position.z)
 	_investigate_timer = Cfg.NOISE_INVESTIGATE_SECONDS
 	var raised: float = minf(Cfg.NOISE_ALERT_CAP, alert + Cfg.NOISE_ALERT_GAIN)
-	alert = maxf(alert, raised)
-	if not is_equal_approx(alert, _last_alert_value):
-		_last_alert_value = alert
-		alert_changed.emit(alert)
+	_set_alert_value(maxf(alert, raised))
 
 
 # ---------------- 移动与动画 ----------------
@@ -389,6 +487,39 @@ func _update_movement(delta: float) -> void:
 	if state == State.DISCOVERED:
 		if player != null and is_instance_valid(player):
 			target_facing = _yaw_to(player.global_position)
+	elif state == State.CHASE:
+		var chase_target: Vector3 = _last_seen_position
+		if _can_see_player and player != null and is_instance_valid(player):
+			chase_target = player.global_position
+		var to_chase: Vector3 = chase_target - global_position
+		to_chase.y = 0.0
+		var chase_dist: float = to_chase.length()
+		if chase_dist > 0.05:
+			desired_dir = to_chase / chase_dist
+			move_speed = Cfg.CHASE_SPEED
+			target_facing = atan2(desired_dir.x, desired_dir.z)
+	elif state == State.SEARCH:
+		if not _search_arrived:
+			var to_search: Vector3 = _search_center - global_position
+			to_search.y = 0.0
+			var search_dist: float = to_search.length()
+			if search_dist <= Cfg.SEARCH_ARRIVE_DISTANCE:
+				_search_arrived = true
+				target_facing = _yaw_to(_search_center)
+			else:
+				desired_dir = to_search / search_dist
+				move_speed = Cfg.SEARCH_SPEED
+				target_facing = atan2(desired_dir.x, desired_dir.z)
+		else:
+			target_facing = _search_center_yaw + deg_to_rad(Cfg.SEARCH_SCAN_HALF_ANGLE_DEGREES) * sin(_search_elapsed * deg_to_rad(Cfg.SEARCH_SCAN_SPEED_DEGREES))
+	elif state == State.RETURN:
+		var to_return: Vector3 = _return_target - global_position
+		to_return.y = 0.0
+		var return_dist: float = to_return.length()
+		if return_dist > Cfg.RETURN_ARRIVE_DISTANCE:
+			desired_dir = to_return / return_dist
+			move_speed = Cfg.RETURN_SPEED
+			target_facing = atan2(desired_dir.x, desired_dir.z)
 	elif _investigate_active:
 		var to_noise := _investigate_position - global_position
 		to_noise.y = 0.0
@@ -432,11 +563,38 @@ func _update_movement(delta: float) -> void:
 	move_and_slide()
 
 
+func _update_capture(delta: float) -> void:
+	if _capture_done:
+		return
+	var progress := 0.0
+	if state == State.CHASE and player != null and is_instance_valid(player):
+		var flat := Vector2(player.global_position.x - global_position.x, player.global_position.z - global_position.z)
+		if flat.length() <= Cfg.CAPTURE_DISTANCE and _can_see_player:
+			_capture_timer = minf(_capture_timer + delta, Cfg.CAPTURE_HOLD_SECONDS)
+		else:
+			_capture_timer = 0.0
+		if _capture_timer >= Cfg.CAPTURE_HOLD_SECONDS:
+			_capture_done = true
+			_last_capture_progress = 1.0
+			capture_progress_changed.emit(1.0)
+			captured_player.emit()
+			return
+		progress = _capture_timer / Cfg.CAPTURE_HOLD_SECONDS
+	else:
+		_capture_timer = 0.0
+	if not is_equal_approx(progress, _last_capture_progress):
+		_last_capture_progress = progress
+		capture_progress_changed.emit(progress)
+
+
 func _update_animation() -> void:
 	if _anim_player == null:
 		return
-	var moving := Vector2(velocity.x, velocity.z).length() > 0.15
+	var speed := Vector2(velocity.x, velocity.z).length()
+	var moving := speed > 0.15
 	var anim_name: String = Cfg.ANIM_WALK if moving else Cfg.ANIM_IDLE
+	if moving and speed > Cfg.RUN_ANIM_THRESHOLD:
+		anim_name = Cfg.ANIM_RUN
 	if anim_name == _current_anim:
 		return
 	if not _anim_player.has_animation(anim_name):
@@ -453,6 +611,12 @@ func _get_vision_color() -> Color:
 			return Cfg.VISION_COLOR_SUSPICIOUS
 		State.DISCOVERED:
 			return Cfg.VISION_COLOR_DISCOVERED
+		State.CHASE:
+			return Cfg.VISION_COLOR_CHASE
+		State.SEARCH:
+			return Cfg.VISION_COLOR_SEARCH
+		State.RETURN:
+			return Cfg.VISION_COLOR_RETURN
 		_:
 			return Cfg.VISION_COLOR_PATROL
 
@@ -534,7 +698,7 @@ func _update_alert_ui() -> void:
 	_alert_bar_fill.scale = Vector3(maxf(clamped, 0.0001), 1.0, 1.0)
 	_alert_bar_fill.position = Vector3(-inner_width * 0.5 + inner_width * clamped * 0.5, 0.0, 0.004)
 	_alert_bar_fill.visible = clamped > 0.002
-	var color_index: int = clampi(state, 0, 2)
+	var color_index: int = clampi(state, 0, Cfg.ALERT_BAR_FILL_COLORS.size() - 1)
 	var fill_color: Color = Color(Cfg.ALERT_BAR_FILL_COLORS[color_index])
 	var fill_material := _alert_bar_fill.material_override as StandardMaterial3D
 	if fill_material != null:
@@ -546,6 +710,15 @@ func _update_alert_ui() -> void:
 		State.DISCOVERED:
 			_alert_icon.text = Cfg.ALERT_ICON_TEXT_DISCOVERED
 			_alert_icon.modulate = Cfg.ALERT_ICON_COLOR_DISCOVERED
+		State.CHASE:
+			_alert_icon.text = Cfg.ALERT_ICON_TEXT_DISCOVERED
+			_alert_icon.modulate = Cfg.ALERT_ICON_COLOR_DISCOVERED
+		State.SEARCH:
+			_alert_icon.text = Cfg.ALERT_ICON_TEXT_SEARCH
+			_alert_icon.modulate = Cfg.ALERT_ICON_COLOR_SEARCH
+		State.RETURN:
+			_alert_icon.text = Cfg.ALERT_ICON_TEXT_RETURN
+			_alert_icon.modulate = Cfg.ALERT_ICON_COLOR_RETURN
 		_:
 			_alert_icon.text = Cfg.ALERT_ICON_TEXT_PATROL
 			_alert_icon.modulate = Cfg.ALERT_ICON_COLOR_PATROL
@@ -569,6 +742,21 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 	alert = 0.0
 	state = State.PATROL
 	_last_alert_value = -1.0
+	_discovery_timer = 0.0
+	_chase_lost_timer = 0.0
+	_search_timer = 0.0
+	_search_elapsed = 0.0
+	_search_center = Vector3.ZERO
+	_search_center_yaw = 0.0
+	_search_arrived = false
+	_return_target = Vector3.ZERO
+	_return_patrol_index = 0
+	_last_seen_position = Vector3.ZERO
+	_has_last_seen = false
+	_capture_timer = 0.0
+	_last_capture_progress = -1.0
+	_capture_done = false
+	capture_progress_changed.emit(0.0)
 	_can_see_player = false
 	_vision_status = "无目标"
 	if not _patrol_points.is_empty():
@@ -612,6 +800,12 @@ func get_state_name() -> String:
 			return "起疑 ?"
 		State.DISCOVERED:
 			return "发现 !"
+		State.CHASE:
+			return "追击 !"
+		State.SEARCH:
+			return "搜索 ?"
+		State.RETURN:
+			return "返回"
 		_:
 			return "巡逻"
 
@@ -622,6 +816,12 @@ func get_state_symbol() -> String:
 			return Cfg.ALERT_ICON_TEXT_SUSPICIOUS
 		State.DISCOVERED:
 			return Cfg.ALERT_ICON_TEXT_DISCOVERED
+		State.CHASE:
+			return Cfg.ALERT_ICON_TEXT_DISCOVERED
+		State.SEARCH:
+			return Cfg.ALERT_ICON_TEXT_SEARCH
+		State.RETURN:
+			return Cfg.ALERT_ICON_TEXT_RETURN
 		_:
 			return Cfg.ALERT_ICON_TEXT_PATROL
 
@@ -644,6 +844,32 @@ func is_suspicious() -> bool:
 
 func is_investigating() -> bool:
 	return _investigate_active
+
+
+func is_chasing() -> bool:
+	return state == State.CHASE
+
+
+func is_searching() -> bool:
+	return state == State.SEARCH
+
+
+func is_returning() -> bool:
+	return state == State.RETURN
+
+
+func is_hostile() -> bool:
+	return state == State.DISCOVERED or state == State.CHASE or state == State.SEARCH
+
+
+func is_captured() -> bool:
+	return _capture_done
+
+
+func get_capture_progress() -> float:
+	if _capture_done:
+		return 1.0
+	return clampf(_capture_timer / Cfg.CAPTURE_HOLD_SECONDS, 0.0, 1.0)
 
 
 func can_see_player() -> bool:
