@@ -12,7 +12,7 @@
 - 渲染：Compatibility；Web 导出关闭 Thread Support。
 - 部署：GitHub 公开仓库 + GitHub Actions 自动导出 Web + GitHub Pages（免费、无需绑卡）。
   - 仓库：https://github.com/jackace688/qx-stealth
-  - 站点：https://jackace688.github.io/qx-stealth/ （阶段 1 跑通后确认）
+  - 站点：https://jackace688.github.io/qx-stealth/ （2027-01-01 阶段 1 已验证可访问）
 - 性能目标：电脑 60 帧；手机 30 帧以上；首次加载压缩后尽量 ≤ 40 MB；贴图一般 ≤ 1024×1024。
 - 工作流程：每阶段结束停下 → 给出验收方法 → 用户确认后才继续；每阶段提交一次 git 并更新 `PROGRESS.md`。
 - 验证要求：每次改动后实际运行检查（Godot 无界面模式 + Web 导出测试），报错修完再汇报；没实际验证过的事不写“已完成”。
@@ -39,11 +39,11 @@
 
 ### 阶段 1：空场景 + 一行中文 + 一个按钮，跑通部署链路
 
-- [ ] Godot 4.8 工程，Compatibility 渲染；主场景含一行中文和一个可点击的按钮。
-- [ ] 内置 Noto Sans SC 子集字体，许可证放入 `licenses/` 并随 Web 构建一起发布。
-- [ ] 本地 `godot --headless --import`、无界面运行、`--export-release "Web"` 全部通过。
-- [ ] GitHub 公开仓库 + Actions 自动导出 + Pages 可访问。
-- [ ] 验收：线上页面显示中文与按钮，点击有反馈；无控制台报错；加载体积记录在 `PROGRESS.md`。
+- [x] Godot 4.8 工程，Compatibility 渲染；主场景含一行中文和一个可点击的按钮。
+- [x] 内置 Noto Sans SC 子集字体，许可证放入 `licenses/` 并随 Web 构建一起发布。
+- [x] 本地 `godot --headless --import`、无界面运行、`--export-release "Web"` 全部通过。
+- [x] GitHub 公开仓库 + Actions 自动导出 + Pages 可访问。
+- [x] 验收：线上页面显示中文与按钮，点击有反馈；无控制台报错；加载体积记录在 `PROGRESS.md`。
 
 ### 阶段 2：玩家移动与相机
 

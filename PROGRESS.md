@@ -4,13 +4,14 @@
 
 ## 当前状态
 
-- 当前版本：**0.1 潜行核心**（阶段 1 进行中）
-- 已完成：环境检查、文档骨架、工程骨架、字体子集脚本
-- 下一步：本地无界面检查与 Web 导出测试 → GitHub 仓库与 Actions → Pages 线上验证
+- 当前版本：**0.1 潜行核心**（阶段 1 已完成，等待用户验收）
+- 线上地址：https://jackace688.github.io/qx-stealth/
+- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）
+- 下一步：用户确认阶段 1 验收后，开始阶段 2（玩家移动、蹲下/奔跑、碰撞、相机、触控与角色模型动画）
 
 ## 阶段记录
 
-### 2027-01-01 阶段 1（进行中）
+### 2027-01-01 阶段 1（完成，等待用户验收）
 
 环境检查结论：
 
@@ -22,10 +23,23 @@
 - 浏览器：本机有 Edge 与 Chrome，可用于本地/线上页面无头截图验收。
 - 字体源：`D:\DevTools\_downloads\fonts\NotoSansSC-Regular.otf`（Noto Sans SC Regular，OFL 1.1，© 2014-2021 Adobe）。
 
-待完成（本阶段）：
+本阶段结果：
 
-- [ ] 本地 Godot 无界面导入、运行检查与 Web 导出
-- [ ] GitHub 公开仓库创建与推送
-- [ ] Actions 自动导出 + GitHub Pages
-- [ ] 线上页面验收（中文、按钮、报错、体积）
-- [ ] 更新 ROADMAP 勾选并提交
+- [x] 本地 Godot 无界面导入、运行检查与 Web 导出
+- [x] GitHub 公开仓库创建与推送：https://github.com/jackace688/qx-stealth
+- [x] Actions 自动导出 + GitHub Pages（build_type=workflow，https 强制）
+- [x] 线上页面验收（中文、按钮、报错、体积）
+- [x] 更新 ROADMAP 勾选并提交
+
+验证记录：
+
+- `godot --headless --path . --import` → exit 0；`--quit-after 3` → exit 0。
+- 无界面冒烟测试 `godot --headless --path . --script res://tools/smoke_test.gd` → `SMOKE_OK`；标题“潜行 · 0.1 原型”、按钮“开始”、点击后状态“按钮已响应 · 链路正常”。
+- `godot --headless --path . --export-release "Web" build/web/index.html` → exit 0；导出产物中 `GODOT_THREADS_ENABLED = false`（已关闭 Thread Support）。
+- GitHub Actions 运行 `53113672039`：build 51s、deploy 8s，全部步骤成功。
+- 线上 `https://jackace688.github.io/qx-stealth/` 返回 HTTP 200；无头 Chrome 159 在 1280×720 视口通过 CDP 实测：中文标题与“开始”按钮显示正常，鼠标点击后出现“按钮已响应 · 链路正常”；控制台无报错（仅有截图导致的 WebGL ReadPixels 性能提示）。
+- 体积：导出未压缩总计约 32.4 MB（index.wasm 32,012,415 B、index.js 282,807 B、index.pck 64,588 B、index.html 5,439 B、worklets 与图标）；线上 gzip 传输实测 index.wasm 9,681,027 B、index.js 70,866 B、index.pck 62,816 B、index.html 2,190 B，另加图标与 worklets（42,424 B），合计约 9.86 MB（9,859,323 B，gzip 传输）。
+- 验收截图（本地验收产物，未入库）：`F:\QX\build\online-before.png`、`F:\QX\build\online-after.png`。
+- 备注：无界面 Godot 窗口为 64×64 时，`expand` 拉伸会把 1280×720 画布扩为 1280×1280，这是测试窗口尺寸造成的现象；已在真实 1280×720 浏览器视口中确认居中正确。
+- 备注：gh token 原先缺少 `workflow` scope，已通过设备授权补齐（`gist, read:org, repo, workflow`）；token 有有效期，后续推送若认证失败需重新 `gh auth login` 或 `gh auth refresh`。
+- 中文字体：`tools/subset_font.py` 按项目脚本/场景/配置中出现的字符重新裁剪（当前 172 字符 / 74,920 B），新增文字后必须重新运行再提交；许可证随 Web 构建发布在 `/licenses/`。
