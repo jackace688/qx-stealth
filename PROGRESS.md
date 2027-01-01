@@ -7,7 +7,7 @@
 - 当前版本：**0.1 潜行核心**（阶段 2 已完成，等待用户验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）
+- 已完成：阶段 1（工程骨架、中文字体子集、本地检查与 Web 导出、公开仓库、Actions 自动部署、Pages 线上验收）+ 自定义域名接入 + 阶段 2（玩家移动、蹲下/奔跑、墙体碰撞、固定斜 45° 正交相机跟随、低多边形角色与待机/走/跑/蹲走动画、HUD、手机虚拟摇杆与蹲下/奔跑按钮、F3 调试面板与碰撞体显示、Web 导出与浏览器桌面/触屏实测）+ 阶段 2 线上部署验证
 - 下一步：用户确认阶段 2 验收后，开始阶段 3（1 种巡逻敌人、地面视野显示、警觉条与调试视线）
 
 ## 阶段记录
@@ -82,4 +82,7 @@
 - 浏览器实测（Chrome 159 无头 + CDP，本地 `python -m http.server` 服务 build/web，1280×720）：桌面模式（maxTouchPoints=0）从主菜单点击“开始”进入训练场；按住 W 行走、C 蹲行、Shift+W 奔跑时 HUD 的移动模式/动作/噪音实时正确（站立/行走/中 3.0 米、蹲下/蹲行/小 1.2 米、奔跑/奔跑/大 5.5 米）；F3 显示调试面板与碰撞胶囊；Esc 返回主菜单。手机模拟（`Emulation.setTouchEmulationEnabled` maxTouchPoints=5、mobile 视口）：触控层自动显示，真实触摸事件拖动虚拟摇杆可移动，点击“蹲下”“奔跑”按钮能切换模式并高亮，状态与动画同步更新。无脚本报错；仅有 WebGL ReadPixels 性能提示与音频需用户手势的提示（无害）。
 - 验收截图（本地 `build/`，不入库）：`final-menu.png`、`final-desktop-yard.png`、`final-desktop-walk.png`、`final-desktop-crouch.png`、`final-desktop-run.png`、`final-desktop-debug.png`、`final-desktop-back-menu.png`、`final-touch-yard.png`、`final-touch-walk.png`、`final-touch-crouch.png`、`final-touch-sprint.png`。
 - 说明：无头测试在 64×64 窗口下 `expand` 拉伸会使逻辑视口变成 1280×1280（摇杆 rect 随视口变化属测试窗口现象）；真实 1280×720 浏览器视口已验证布局正确。角色自带武器网格已在玩家脚本中隐藏；鼠标当前用于 UI 点击与拖动虚拟摇杆（桌面调试），角色位移由键盘/触屏摇杆完成，鼠标瞄准/交互留待后续阶段按需接入。
-- 限制：本阶段场景为测试场地，尚无敌人、警觉条、目标物品、撤离点、胜负界面与画质档位；资源体积为未压缩值，压缩传输体积待线上部署后补充。
+- 提交与推送：阶段 2 提交 `4f56025`「阶段2: 玩家移动/蹲下与奔跑、碰撞、正交相机、角色动画与触控界面」已推送到 `main`；GitHub Actions 运行 `53120161802` 的 build 与 deploy 全部步骤成功（含字体重裁、无头导入、Web 导出、Pages 部署）。
+- 线上验收：Chrome 159 无头 + CDP 在 1280×720 打开正式域名 `https://ikun-god.ccwu.cc/?v=stage2`：主菜单显示“阶段 2”，点击开始进入训练场；按住 W 行走时 HUD 显示“站立 / 行走 / 中 · 3.0 米”；F3 显示调试面板与碰撞胶囊，位置坐标正常更新。无脚本错误；无头环境仅有音频自动播放/音频设备提示（不影响游玩）。截图：`build/online-stage2-menu.png`、`online-stage2-yard.png`、`online-stage2-walk.png`、`online-stage2-debug.png`。
+- 线上压缩传输实测（CDP Network，2027-01-01）：index.html 3,181 B (zstd) + index.js 71,501 B (gzip) + index.pck 1,515,758 B (gzip) + index.wasm 9,692,597 B (gzip) + index.png 22,016 B + index.icon.png 6,130 B = 11,311,183 B（约 11.31 MB；音频 worklets 在无音频触发时未计入，约 10 KB 级）。满足首次加载压缩后 ≤ 40 MB 目标。
+- 限制：本阶段场景为测试场地，尚无敌人、警觉条、目标物品、撤离点、胜负界面与画质档位。
