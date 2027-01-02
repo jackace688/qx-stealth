@@ -5,7 +5,6 @@
   barrel.glb       金属油桶（直径 1、高 1，原点在底面中心）
   beveled_beam.glb 带倒角的通用梁/门框件（1×1×1，原点在几何中心）
   lamp.glb         石座铸铁路灯（高 2.5，原点在底面中心；含 LampMetal / LampGlass）
-  cart.glb         可推动手推车（约 1.15×1.3×1.1，原点在底面中心；含 CartMetal / CartWood）
 用法：
   blender -b --python tools/blender/build_environment_kit.py
 """
@@ -270,70 +269,11 @@ def build_lamp():
     _export_multi([metal_obj, glass_obj], "lamp.glb")
 
 
-def build_cart():
-    _reset_scene()
-    metal = _material("cart_metal", (0.24, 0.26, 0.30, 1.0), 0.45, 0.55)
-    wood = _material("cart_wood", (0.58, 0.40, 0.24, 1.0), 0.0, 0.82)
-    metal_parts = []
-    wood_parts = []
-
-    # 四个轮子（车轴沿 X；Blender 里用 Y 轴旋转 90°）
-    for sx in (-1.0, 1.0):
-        for sy in (-1.0, 1.0):
-            wheel = _add_cylinder(
-                "Wheel_%s_%s" % (sx, sy), 0.205, 0.095,
-                (sx * 0.50, sy * 0.42, 0.205), vertices=12
-            )
-            wheel.rotation_euler[1] = math.pi * 0.5
-            bpy.context.view_layer.objects.active = wheel
-            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-            metal_parts.append(wheel)
-            hub = _add_cylinder(
-                "Hub_%s_%s" % (sx, sy), 0.075, 0.11,
-                (sx * 0.50, sy * 0.42, 0.205), vertices=8
-            )
-            hub.rotation_euler[1] = math.pi * 0.5
-            bpy.context.view_layer.objects.active = hub
-            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-            metal_parts.append(hub)
-
-    # 车架：两根纵梁 + 前后横梁 + 轮轴
-    for sx in (-1.0, 1.0):
-        metal_parts.append(_add_box("Rail_%s" % sx, (0.07, 1.22, 0.09), (sx * 0.46, 0.0, 0.45), 0.012))
-    for sy in (-1.0, 1.0):
-        metal_parts.append(_add_box("AxleBeam_%s" % sy, (1.06, 0.07, 0.08), (0.0, sy * 0.42, 0.34), 0.012))
-        metal_parts.append(_add_box("EndBeam_%s" % sy, (0.98, 0.07, 0.09), (0.0, sy * 0.61, 0.45), 0.012))
-
-    # 木板车斗（wood）
-    wood_parts.append(_add_box("Deck", (0.98, 1.26, 0.075), (0.0, 0.0, 0.60), 0.015))
-    for sx in (-1.0, 1.0):
-        wood_parts.append(_add_box("Side_%s" % sx, (0.06, 1.26, 0.24), (sx * 0.455, 0.0, 0.75), 0.012))
-    for sy in (-1.0, 1.0):
-        wood_parts.append(_add_box("End_%s" % sy, (0.86, 0.06, 0.24), (0.0, sy * 0.60, 0.75), 0.012))
-
-    # 车上的木箱（wood）
-    wood_parts.append(_add_box("Cargo", (0.52, 0.56, 0.42), (-0.10, -0.12, 0.87), 0.02))
-    wood_parts.append(_add_box("CargoLid", (0.58, 0.62, 0.06), (-0.10, -0.12, 1.11), 0.012))
-    wood_parts.append(_add_box("CargoSmall", (0.30, 0.32, 0.26), (0.25, 0.34, 0.79), 0.015))
-
-    # 推手：后方（Blender +Y = Godot -Z，朝向玩家一侧）两根立柱 + 横杆
-    for sx in (-1.0, 1.0):
-        metal_parts.append(_add_box("HandlePost_%s" % sx, (0.055, 0.055, 0.52), (sx * 0.38, 0.64, 0.74), 0.012))
-        metal_parts.append(_add_box("HandleBrace_%s" % sx, (0.045, 0.36, 0.045), (sx * 0.38, 0.48, 0.48), 0.01))
-    metal_parts.append(_add_box("HandleBar", (0.86, 0.065, 0.065), (0.0, 0.66, 0.99), 0.016))
-    metal_parts.append(_add_box("FrontBumper", (1.02, 0.06, 0.12), (0.0, -0.68, 0.34), 0.014))
-
-    metal_obj = _join(metal_parts, "CartMetal", metal)
-    wood_obj = _join(wood_parts, "CartWood", wood)
-    _export_multi([metal_obj, wood_obj], "cart.glb")
-
-
 def main():
     build_crate()
     build_barrel()
     build_beam()
     build_lamp()
-    build_cart()
     print("environment kit done")
 
 

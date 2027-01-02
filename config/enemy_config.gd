@@ -49,6 +49,9 @@ const VIEW_EXCLUDE_PLAYER := true
 const VISION_RAYS := 16
 const VISION_UPDATE_INTERVAL := 0.22
 const VISION_PHASE_STEP := 0.055
+## 视线射线与头顶警觉条不需要每物理帧刷新：降低射线检测与 CanvasItem 更新开销。
+const SIGHT_CHECK_INTERVAL := 0.05
+const ALERT_UI_UPDATE_INTERVAL := 0.05
 const VISION_PLANE_HEIGHT := 0.045
 const VISION_COLOR_PATROL := Color(0.35, 0.82, 0.96, 0.26)
 const VISION_COLOR_SUSPICIOUS := Color(1.0, 0.82, 0.30, 0.34)

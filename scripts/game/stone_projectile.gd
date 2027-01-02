@@ -6,6 +6,9 @@ signal landed(world_position: Vector3)
 
 const Stealth = preload("res://config/stealth_config.gd")
 
+## 正在飞行/已落地的石子列表：地雷直接遍历它，避免每帧对整棵场景树做组查询和数组分配。
+static var active_projectiles: Array[Node3D] = []
+
 var _start := Vector3.ZERO
 var _target := Vector3.ZERO
 var _elapsed := 0.0
@@ -25,6 +28,7 @@ func launch(from: Vector3, to: Vector3) -> void:
 
 func _ready() -> void:
 	add_to_group("stone_projectile")
+	active_projectiles.append(self)
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.name = "StoneMesh"
 	var sphere := SphereMesh.new()
@@ -38,6 +42,10 @@ func _ready() -> void:
 	material.roughness = 0.9
 	mesh_instance.material_override = material
 	add_child(mesh_instance)
+
+
+func _exit_tree() -> void:
+	active_projectiles.erase(self)
 
 
 func is_flying() -> bool:
@@ -59,35 +67,5 @@ func _process(delta: float) -> void:
 func _land() -> void:
 	_fired = false
 	SoundEvents.emit_noise(Vector3(global_position.x, global_position.y, global_position.z), Stealth.STONE_NOISE_RADIUS, self)
-	_spawn_impact_ring()
 	landed.emit(global_position)
 	queue_free()
-
-
-func _spawn_impact_ring() -> void:
-	var parent := get_parent()
-	if parent == null:
-		return
-	var ring := MeshInstance3D.new()
-	ring.name = "StoneImpactRing"
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.25
-	torus.outer_radius = 0.32
-	torus.rings = 24
-	torus.ring_segments = 6
-	ring.mesh = torus
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(0.55, 0.9, 1.0, 0.85)
-	material.no_depth_test = true
-	ring.material_override = material
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ring.position = Vector3(global_position.x, 0.07, global_position.z)
-	ring.scale = Vector3(0.6, 1.0, 0.6)
-	parent.add_child(ring)
-	var tween := ring.create_tween()
-	tween.set_parallel(true)
-	tween.tween_property(ring, "scale", Vector3(3.2, 1.0, 3.2), 0.65)
-	tween.tween_property(material, "albedo_color", Color(0.55, 0.9, 1.0, 0.0), 0.65)
-	tween.chain().tween_callback(ring.queue_free)

@@ -53,6 +53,9 @@ var _anim_player: AnimationPlayer = null
 var _current_anim := ""
 var _vision_timer := 0.0
 var _vision_phase := 0.0
+var _vision_points: PackedVector3Array = PackedVector3Array()
+var _sight_timer := 0.0
+var _alert_ui_timer := 0.0
 var _vision_mesh: MeshInstance3D = null
 var _vision_array_mesh: ArrayMesh = null
 var _vision_material: StandardMaterial3D = null
@@ -127,7 +130,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if player == null or not is_instance_valid(player):
 		player = _find_player()
-	_can_see_player = _check_vision()
+	_sight_timer -= delta
+	if _sight_timer <= 0.0:
+		_sight_timer = Cfg.SIGHT_CHECK_INTERVAL
+		_can_see_player = _check_vision()
 	_update_alert(delta)
 	_update_state(delta)
 	_update_movement(delta)
@@ -137,7 +143,10 @@ func _physics_process(delta: float) -> void:
 	if _vision_timer <= 0.0:
 		_vision_timer = Cfg.VISION_UPDATE_INTERVAL
 		_refresh_vision_visuals()
-	_update_alert_ui()
+	_alert_ui_timer -= delta
+	if _alert_ui_timer <= 0.0:
+		_alert_ui_timer = Cfg.ALERT_UI_UPDATE_INTERVAL
+		_update_alert_ui()
 
 
 func _find_player() -> Node3D:
@@ -405,9 +414,10 @@ func _check_vision() -> bool:
 
 
 func _is_player_crouching() -> bool:
-	if player == null or not is_instance_valid(player) or not player.has_method("get_move_mode_name"):
+	if player == null or not is_instance_valid(player):
 		return false
-	return String(player.call("get_move_mode_name")) == "蹲下"
+	# MoveMode: STAND=0, CROUCH=1, SPRINT=2；直接读变量避免每帧字符串分配。
+	return int(player.get("move_mode")) == 1
 
 
 func _is_player_hidden() -> bool:
@@ -821,8 +831,10 @@ func _rebuild_vision_visuals() -> void:
 		_vision_query.exclude = _vision_exclude
 
 	var ray_count: int = Cfg.VISION_RAYS
-	var points: PackedVector3Array = PackedVector3Array()
-	_vision_ray_ends.clear()
+	var points: PackedVector3Array = _vision_points
+	points.resize(ray_count + 1)
+	if debug_visible:
+		_vision_ray_ends.clear()
 	for i in range(ray_count + 1):
 		var fraction: float = float(i) / float(ray_count)
 		var angle: float = _facing_yaw - half_angle + 2.0 * half_angle * fraction
@@ -839,8 +851,10 @@ func _rebuild_vision_visuals() -> void:
 				var dz: float = hit_pos.z - center.z
 				var hit_dist: float = clampf(dx * dir.x + dz * dir.z, 0.05, view_distance)
 				end = Vector3(center.x + dir.x * hit_dist, Cfg.VISION_PLANE_HEIGHT, center.z + dir.z * hit_dist)
-		points.append(end)
-		_vision_ray_ends.append(end)
+		points[i] = end
+		if debug_visible:
+			_vision_ray_ends.append(end)
+	_vision_points = points
 
 	if not _vision_surface_ready or _vision_vertices.size() != _vision_vertex_count:
 		return

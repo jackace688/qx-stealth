@@ -7,7 +7,8 @@ extends Node3D
 signal exploded(world_position: Vector3, player_hit: bool)
 
 const HazardCfg = preload("res://config/hazard_config.gd")
-const CartCfg = preload("res://config/cart_config.gd")
+const StoneProjectileScript = preload("res://scripts/game/stone_projectile.gd")
+const TRIGGER_CHECK_INTERVAL := 0.05
 
 var _triggered := false
 var _time := 0.0
@@ -20,6 +21,7 @@ var _blink_on := false
 var _defusing := false
 var _defuse_elapsed := 0.0
 var _defuse_anchor := Vector3.ZERO
+var _trigger_check_accum := 0.0
 
 
 func configure(data: Dictionary) -> void:
@@ -52,28 +54,22 @@ func _physics_process(delta: float) -> void:
 	_arm_delay -= delta
 	if _arm_delay > 0.0:
 		return
+	_trigger_check_accum += delta
+	if _trigger_check_accum < TRIGGER_CHECK_INTERVAL:
+		return
+	_trigger_check_accum = 0.0
 	if not _defusing and _player != null and is_instance_valid(_player):
 		if _flat_distance(_player.global_position) <= _trigger_radius:
 			if not (_player.has_method("is_hidden") and bool(_player.call("is_hidden"))):
 				_detonate()
 				return
-	for node in get_tree().get_nodes_in_group("stone_projectile"):
-		if node == null or not is_instance_valid(node) or not node is Node3D:
+	for stone in StoneProjectileScript.active_projectiles:
+		if stone == null or not is_instance_valid(stone):
 			continue
-		if not node.has_method("is_flying") or not bool(node.call("is_flying")):
+		if not bool(stone.call("is_flying")):
 			continue
-		var stone := node as Node3D
 		if _flat_distance(stone.global_position) <= HazardCfg.LANDMINE_STONE_TRIGGER_RADIUS:
 			_detonate()
-			return
-	for node in get_tree().get_nodes_in_group("push_cart"):
-		if node == null or not is_instance_valid(node) or not node is Node3D:
-			continue
-		if not node.has_method("is_moving") or not bool(node.call("is_moving")):
-			continue
-		var cart := node as Node3D
-		if _flat_distance(cart.global_position) <= CartCfg.LANDMINE_TRIGGER_RADIUS:
-			_detonate("cart")
 			return
 
 

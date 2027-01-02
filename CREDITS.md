@@ -59,9 +59,9 @@
 
 ### Blender 环境模型（GLB）
 
-- 文件：`assets/models/environment/crate.glb`、`barrel.glb`、`beveled_beam.glb`、`lamp.glb`、`cart.glb`
-- 生成：`tools/blender/build_environment_kit.py`（Blender 5.3.1 无界面脚本；倒角、木箱板条/垫木/横档、油桶箍/肋环、倒角梁单元立方体、石座铸铁灯笼路灯、可推动手推车）
-- 用途：木箱/木箱掩体、金属油桶、带倒角的屏障/立柱、路灯（八角石座+收口环+装饰节锥形灯杆+六角灯笼框架/灯罩/宝顶，`LampMetal`/`LampGlass` 两个网格由 Godot 材质覆盖）、手推车（`CartMetal` 车架/四轮/推手与 `CartWood` 车斗/木箱两个网格；`scripts/game/push_cart.gd` 用 `metal_drum.png` 与 `crate_wood.png` 覆盖材质，实现推动/滑行/眩晕/压雷/噪音互动）；碰撞体仍由 Godot 侧按关卡/生成器尺寸创建。门洞/门楣自 2027-01-02 第二轮起不再使用独立门框模型，而是直接并入 `scripts/game/training_yard.gd` 的 3D 合并墙体网格，保证墙顶、门楣与门洞侧壁无缝且无共面闪烁。
+- 文件：`assets/models/environment/crate.glb`、`barrel.glb`、`beveled_beam.glb`、`lamp.glb`（手推车 `cart.glb` 已按用户要求移除）
+- 生成：`tools/blender/build_environment_kit.py`（Blender 5.3.1 无界面脚本；倒角、木箱板条/垫木/横档、油桶箍/肋环、倒角梁单元立方体、石座铸铁灯笼路灯）
+- 用途：木箱/木箱掩体、金属油桶、带倒角的屏障/立柱、路灯（八角石座+收口环+装饰节锥形灯杆+六角灯笼框架/灯罩/宝顶，`LampMetal`/`LampGlass` 两个网格由 Godot 材质覆盖）；碰撞体仍由 Godot 侧按关卡/生成器尺寸创建。门洞/门楣自 2027-01-02 第二轮起不再使用独立门框模型，而是直接并入 `scripts/game/training_yard.gd` 的 3D 合并墙体网格，保证墙顶、门楣与门洞侧壁无缝且无共面闪烁。
 
 - 危险区模型（2027-01-02，用户 m06650 要求重做）：`assets/models/hazards/fire_zone.glb`（`FireZone` 根节点：炭块 `Charred`、分层发光锥形火舌 `FlameRed`/`FlameOrange`/`FlameHot`、火星 `Ember`）、`assets/models/hazards/gas_zone.glb`（`GasZone` 根节点：`SmokeLight`/`SmokeMid`/`SmokeDark` 低模烟团与 `Bubble` 气泡）；生成脚本 `tools/blender/build_hazard_zones.py`（Blender 5.3.1 无界面，原创低模几何体）；地面发光虚线环/渐变由 `assets/materials/hazard_zone.gdshader`（Godot Shader）绘制，火焰/毒气动画与伤害逻辑在 `scripts/game/hazard_zone.gd`。均为项目原创，CC0 1.0 Universal（见 `licenses/Project-Generated-CC0.txt`）。
 

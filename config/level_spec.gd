@@ -57,9 +57,6 @@ const LANDMINE_KEY_ROUTE_CHANCE := 0.70
 const PISTOL_PICKUP_COUNT := 1
 const AMMO_PICKUP_COUNT_MIN := 1
 const AMMO_PICKUP_COUNT_MAX := 2
-## 0.5：随机地图手推车 1–2 辆（仅放在非关键路径的剩余地面格，避免堵住目标/撤离路线）。
-const CART_COUNT_MIN := 1
-const CART_COUNT_MAX := 2
 ## 0.5：随机地图物资柜 2–3 个（只搜索一次，概率掉药包）。
 const SUPPLY_CABINET_COUNT_MIN := 2
 const SUPPLY_CABINET_COUNT_MAX := 3

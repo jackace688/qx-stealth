@@ -24,8 +24,6 @@ const EquipmentCfg = preload("res://config/equipment_config.gd")
 const HazardCfg = preload("res://config/hazard_config.gd")
 const EquipmentPickupScript = preload("res://scripts/items/equipment_pickup.gd")
 const LandmineScript = preload("res://scripts/game/landmine.gd")
-const PushCartScript = preload("res://scripts/game/push_cart.gd")
-const CartCfg = preload("res://config/cart_config.gd")
 const EnemyCfg = preload("res://config/enemy_config.gd")
 const WantedCfg = preload("res://config/wanted_config.gd")
 const HealthCfg = preload("res://config/health_config.gd")
@@ -62,7 +60,6 @@ var _cabinets: Array = []
 var _stone_pickups: Array = []
 var _equipment_pickups: Array = []
 var _landmines: Array = []
-var _carts: Array = []
 var _lamps: Array = []
 var _lamp_positions: Array[Vector3] = []
 var _lamp_colors: Array[Color] = []
@@ -72,6 +69,11 @@ var _lamp_cull_timer := 0.0
 var _explosion_flash: MeshInstance3D
 var _explosion_flash_material: StandardMaterial3D
 var _explosion_flash_tween: Tween
+var _stone_impact_ring: MeshInstance3D
+var _stone_impact_material: StandardMaterial3D
+var _stone_impact_tween: Tween
+var _wanted_accum := 0.0
+var _simulation_accum := 0.0
 var _target_item: Node3D
 var _extraction: Node3D
 var _sun: DirectionalLight3D
@@ -92,7 +94,6 @@ var _medkits: Array = []
 var _medkit_counter := 0
 var _searching_supply_cabinet: Node = null
 var _searching_landmine: Node = null
-var _pushed_cart: Node3D = null
 var _loot_rng := RandomNumberGenerator.new()
 var _hazard_zones: Array = []
 
@@ -107,7 +108,6 @@ func _ready() -> void:
 		var extras: Dictionary = HazardCfg.get_manual_extras(Cfg.get_current_level_index())
 		_level["landmines"] = extras.get("landmines", [])
 		_level["weapon_pickups"] = extras.get("weapon_pickups", [])
-		_level["carts"] = extras.get("carts", [])
 		_level["supply_cabinets"] = HealthCfg.get_manual_supply_cabinets(Cfg.get_current_level_index())
 	_loot_rng.randomize()
 	var target_data: Dictionary = _level.get("target_item", {})
@@ -120,7 +120,6 @@ func _ready() -> void:
 	_build_props()
 	_build_cabinets()
 	_build_stones()
-	_build_carts()
 	_build_supply_cabinets()
 	_build_landmines()
 	_build_hazard_zones()
@@ -129,6 +128,7 @@ func _ready() -> void:
 	_build_target_and_extraction()
 	_place_player()
 	_build_explosion_effect()
+	_build_stone_impact_effect()
 	_spawn_enemies()
 	hud.setup(player, camera_rig, _enemies)
 	hud.set_level_text(Cfg.get_level_name())
@@ -189,18 +189,24 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _game_over or _victory or _target_item == null or _extraction == null:
-		_stop_cart_pushing()
 		return
-	AlertManager.update_wanted(delta, player)
-	_update_cart_push()
-	_update_supply_cabinet_search(delta)
-	_update_landmine_defuse(delta)
-	_update_hazard_zones(delta)
-	if _game_over or _victory:
-		return
-	_update_medkit_pickups()
-	_update_stone_pickups()
-	_update_equipment_pickups()
+	# 通缉星级与大部分交互逻辑不需要 60Hz：按 30Hz 累积执行，减少每帧全表遍历与动态调用。
+	_wanted_accum += delta
+	if _wanted_accum >= 1.0 / 30.0:
+		AlertManager.update_wanted(_wanted_accum, player)
+		_wanted_accum = 0.0
+	_simulation_accum += delta
+	if _simulation_accum >= 1.0 / 30.0:
+		var step: float = _simulation_accum
+		_simulation_accum = 0.0
+		_update_supply_cabinet_search(step)
+		_update_landmine_defuse(step)
+		_update_hazard_zones(step)
+		if _game_over or _victory:
+			return
+		_update_medkit_pickups()
+		_update_stone_pickups()
+		_update_equipment_pickups()
 	if not bool(_target_item.call("is_collected")):
 		if _flat_distance(player.global_position, _target_item.global_position) <= _target_pickup_radius:
 			_target_item.call("collect")
@@ -503,8 +509,52 @@ func _hide_explosion_flash() -> void:
 		_explosion_flash.visible = false
 
 
-## 交互键：退出躲藏 → 脱手推车 → 按距离选择最近的物资柜/躲藏柜/推车。
-## 推车改为“点一次粘手、再点一次脱手”，不再需要一直按住。
+func _build_stone_impact_effect() -> void:
+	_stone_impact_ring = MeshInstance3D.new()
+	_stone_impact_ring.name = "StoneImpactRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.25
+	torus.outer_radius = 0.32
+	torus.rings = 24
+	torus.ring_segments = 6
+	_stone_impact_ring.mesh = torus
+	_stone_impact_material = StandardMaterial3D.new()
+	_stone_impact_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_stone_impact_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_stone_impact_material.albedo_color = Color(0.55, 0.9, 1.0, 0.85)
+	_stone_impact_material.no_depth_test = true
+	_stone_impact_ring.material_override = _stone_impact_material
+	_stone_impact_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stone_impact_ring.visible = false
+	add_child(_stone_impact_ring)
+
+
+func _on_stone_landed(world_position: Vector3) -> void:
+	_play_stone_impact_effect(world_position)
+
+
+func _play_stone_impact_effect(world_position: Vector3) -> void:
+	if _stone_impact_ring == null or _stone_impact_material == null:
+		return
+	if _stone_impact_tween != null and _stone_impact_tween.is_valid():
+		_stone_impact_tween.kill()
+	_stone_impact_material.albedo_color = Color(0.55, 0.9, 1.0, 0.85)
+	_stone_impact_ring.position = Vector3(world_position.x, 0.07, world_position.z)
+	_stone_impact_ring.scale = Vector3(0.6, 1.0, 0.6)
+	_stone_impact_ring.visible = true
+	_stone_impact_tween = create_tween()
+	_stone_impact_tween.set_parallel(true)
+	_stone_impact_tween.tween_property(_stone_impact_ring, "scale", Vector3(3.2, 1.0, 3.2), 0.65)
+	_stone_impact_tween.tween_property(_stone_impact_material, "albedo_color", Color(0.55, 0.9, 1.0, 0.0), 0.65)
+	_stone_impact_tween.chain().tween_callback(_hide_stone_impact_effect)
+
+
+func _hide_stone_impact_effect() -> void:
+	if _stone_impact_ring != null:
+		_stone_impact_ring.visible = false
+
+
+## 交互键：退出躲藏 → 按距离选择最近的物资柜/躲藏柜/地雷。
 func _on_interact_requested() -> void:
 	if _game_over or _victory:
 		return
@@ -514,9 +564,6 @@ func _on_interact_requested() -> void:
 			var exit_position: Vector3 = cabinet.call("get_exit_position")
 			cabinet.call("set_occupied", false)
 			player.call("exit_hiding", exit_position)
-		return
-	if _pushed_cart != null:
-		_release_pushed_cart()
 		return
 	if _searching_supply_cabinet != null or _searching_landmine != null:
 		return
@@ -528,24 +575,17 @@ func _on_interact_requested() -> void:
 	var hiding_distance := INF
 	if hiding != null:
 		hiding_distance = _flat_distance(player.global_position, hiding.global_position)
-	var cart: Node3D = _find_nearest_cart()
-	var cart_distance := INF
-	if cart != null:
-		cart_distance = _flat_distance(player.global_position, cart.global_position)
 	var mine: Node3D = _find_nearest_landmine()
 	var mine_distance := INF
 	if mine != null:
 		mine_distance = _flat_distance(player.global_position, mine.global_position)
-	# 最近的可交互对象优先；距离相同时优先级：物资柜 > 躲藏柜 > 推车 > 地雷。
-	if supply != null and supply_distance <= hiding_distance and supply_distance <= cart_distance and supply_distance <= mine_distance:
+	# 最近的可交互对象优先；距离相同时优先级：物资柜 > 躲藏柜 > 地雷。
+	if supply != null and supply_distance <= hiding_distance and supply_distance <= mine_distance:
 		_start_supply_search(supply)
 		return
-	if hiding != null and hiding_distance <= cart_distance and hiding_distance <= mine_distance:
+	if hiding != null and hiding_distance <= mine_distance:
 		hiding.call("set_occupied", true)
 		player.call("enter_hiding", hiding)
-		return
-	if cart != null and cart_distance <= mine_distance:
-		_grab_cart(cart)
 		return
 	if mine != null:
 		_start_landmine_defuse(mine)
@@ -560,6 +600,7 @@ func _on_throw_requested() -> void:
 	_stone_counter += 1
 	stone.name = "Stone_%d" % _stone_counter
 	add_child(stone)
+	stone.landed.connect(_on_stone_landed)
 	stone.call("launch", player.call("get_throw_origin"), player.call("get_throw_target"))
 	AudioManager.play_sfx("stone_throw")
 
@@ -614,7 +655,6 @@ func _on_victory() -> void:
 	_victory = true
 	_cancel_supply_search()
 	_cancel_landmine_defuse()
-	_stop_cart_pushing()
 	player.input_enabled = false
 	player.velocity = Vector3.ZERO
 	player.clear_joystick_input()
@@ -728,10 +768,6 @@ func get_stone_pickups() -> Array:
 
 func get_landmines() -> Array:
 	return _landmines
-
-
-func get_carts() -> Array:
-	return _carts
 
 
 func get_equipment_pickups() -> Array:
@@ -1326,42 +1362,6 @@ func _build_stones() -> void:
 		_stone_pickups.append(pickup)
 
 
-func _build_carts() -> void:
-	var root := Node3D.new()
-	root.name = "Carts"
-	add_child(root)
-	var cart_list: Array = _level.get("carts", [])
-	for i in cart_list.size():
-		var data: Variant = cart_list[i]
-		var position_data := Vector3.ZERO
-		if data is Vector3:
-			position_data = data as Vector3
-		elif data is Dictionary:
-			position_data = (data as Dictionary).get("position", Vector3.ZERO)
-		else:
-			continue
-		var cart := PushCartScript.new()
-		cart.name = "PushCart_%d" % i
-		cart.position = Vector3(position_data.x, 0.0, position_data.z)
-		cart.connect("hit_enemy", _on_cart_hit_enemy)
-		root.add_child(cart)
-		_carts.append(cart)
-
-
-func _find_nearest_cart() -> Node3D:
-	var best: Node3D = null
-	var best_distance: float = CartCfg.INTERACT_DISTANCE
-	for cart_v in _carts:
-		if cart_v == null or not is_instance_valid(cart_v) or not cart_v is Node3D:
-			continue
-		var cart := cart_v as Node3D
-		var distance := _flat_distance(player.global_position, cart.global_position)
-		if distance <= best_distance:
-			best_distance = distance
-			best = cart
-	return best
-
-
 func _find_nearest_landmine() -> Node3D:
 	var best: Node3D = null
 	var best_distance: float = HazardCfg.LANDMINE_DEFUSE_DISTANCE
@@ -1708,71 +1708,6 @@ func get_medkits() -> Array:
 func _set_hud_hearts() -> void:
 	if hud.has_method("set_hearts"):
 		hud.call("set_hearts", player.get_health_halves(), player.get_max_health_halves())
-
-
-func _update_cart_push() -> void:
-	if _carts.is_empty():
-		return
-	var can_push: bool = not _game_over and not _victory
-	if can_push and player.has_method("is_hidden") and bool(player.call("is_hidden")):
-		can_push = false
-	if can_push and player.has_method("is_stunned") and bool(player.call("is_stunned")):
-		can_push = false
-	if can_push and not player.input_enabled:
-		can_push = false
-	if can_push and _pushed_cart != null:
-		if not is_instance_valid(_pushed_cart):
-			_pushed_cart = null
-		elif _flat_distance(player.global_position, _pushed_cart.global_position) > CartCfg.INTERACT_DISTANCE * 1.35:
-			_release_pushed_cart("推车已脱手", false)
-	if not can_push and _pushed_cart != null:
-		_release_pushed_cart("", false)
-	var target_cart: Node3D = _pushed_cart if (can_push and _pushed_cart != null and is_instance_valid(_pushed_cart)) else null
-	for cart_v in _carts:
-		if cart_v == null or not is_instance_valid(cart_v):
-			continue
-		var cart := cart_v as Node3D
-		if cart == target_cart:
-			# 握住后跟随玩家移动方向：推、拉、左右转都可以，玩家停下时车靠滑行减速停下。
-			var move_direction: Vector3 = player.move_dir
-			move_direction.y = 0.0
-			if move_direction.length_squared() > 0.0025:
-				var move_speed: float = maxf(player.velocity.length(), CartCfg.PUSH_SPEED)
-				cart.call("set_push_input", true, move_direction.normalized(), move_speed)
-			else:
-				cart.call("set_push_input", true, Vector3.ZERO)
-		else:
-			cart.call("set_push_input", false, Vector3.ZERO)
-
-
-func _grab_cart(cart: Node3D) -> void:
-	_pushed_cart = cart
-	AudioManager.play_sfx("ui_click")
-	if hud.has_method("set_message"):
-		hud.call("set_message", "已抓住推车：再按互动键脱手，松手会滑行一段", 1.8)
-
-
-func _release_pushed_cart(message: String = "", play_click: bool = true) -> void:
-	if _pushed_cart != null and is_instance_valid(_pushed_cart):
-		_pushed_cart.call("set_push_input", false, Vector3.ZERO)
-	_pushed_cart = null
-	if play_click:
-		AudioManager.play_sfx("ui_click")
-	if message != "" and hud.has_method("set_message"):
-		hud.call("set_message", message, 1.4)
-
-
-func _stop_cart_pushing() -> void:
-	_pushed_cart = null
-	for cart_v in _carts:
-		if cart_v != null and is_instance_valid(cart_v):
-			cart_v.call("set_push_input", false, Vector3.ZERO)
-
-
-func _on_cart_hit_enemy(_enemy: Node) -> void:
-	AudioManager.play_sfx("stun")
-	if hud.has_method("set_message"):
-		hud.call("set_message", "推车撞晕守卫 5 秒！", 1.8)
 
 
 func _build_landmines() -> void:

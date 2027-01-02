@@ -308,8 +308,8 @@ static func _try_generate(seed: int) -> Dictionary:
 		remaining_cells.append(c)
 	_shuffle_cells(remaining_cells, rng)
 	var landmines: Array = []
-	## 为手枪/弹药和手推车至少预留一些普通地面格，避免地雷把剩余格子全部占完。
-	var weapon_reserve: int = Spec.PISTOL_PICKUP_COUNT + Spec.AMMO_PICKUP_COUNT_MAX + Spec.CART_COUNT_MAX + Spec.SUPPLY_CABINET_COUNT_MAX + HazardZoneCfg.ZONE_COUNT_MAX
+	## 为手枪/弹药、物资柜和危险区至少预留一些普通地面格，避免地雷把剩余格子全部占完。
+	var weapon_reserve: int = Spec.PISTOL_PICKUP_COUNT + Spec.AMMO_PICKUP_COUNT_MAX + Spec.SUPPLY_CABINET_COUNT_MAX + HazardZoneCfg.ZONE_COUNT_MAX
 	var mine_pool_size: int = key_mine_candidates.size() + maxi(remaining_cells.size() - weapon_reserve, 0)
 	var landmine_count: int = mini(rng.randi_range(Spec.LANDMINE_COUNT_MIN, Spec.LANDMINE_COUNT_MAX), mine_pool_size)
 	for i in range(landmine_count):
@@ -343,20 +343,6 @@ static func _try_generate(seed: int) -> Dictionary:
 		var ammo_cell: Vector2i = remaining_cells.pop_back()
 		weapon_pickups.append({"kind": "ammo", "position": _cell_center_world(ammo_cell, 0.0)})
 		protected[ammo_cell] = true
-
-	var carts: Array = []
-	var cart_count: int = mini(rng.randi_range(Spec.CART_COUNT_MIN, Spec.CART_COUNT_MAX), remaining_cells.size())
-	for i in range(cart_count):
-		var cart_cell: Vector2i = remaining_cells.pop_back()
-		var cart_center: Vector3 = _cell_center_world(cart_cell, 0.0)
-		carts.append({
-			"position": Vector3(
-				cart_center.x + rng.randf_range(-0.18, 0.18),
-				0.0,
-				cart_center.z + rng.randf_range(-0.18, 0.18)
-			),
-		})
-		protected[cart_cell] = true
 
 	var supply_cabinets: Array = []
 	var supply_count: int = mini(rng.randi_range(Spec.SUPPLY_CABINET_COUNT_MIN, Spec.SUPPLY_CABINET_COUNT_MAX), remaining_cells.size())
@@ -413,7 +399,6 @@ static func _try_generate(seed: int) -> Dictionary:
 		"stones": stones,
 		"landmines": landmines,
 		"weapon_pickups": weapon_pickups,
-		"carts": carts,
 		"supply_cabinets": supply_cabinets,
 		"hazard_zones": hazard_zones,
 		"lamps": lamps,

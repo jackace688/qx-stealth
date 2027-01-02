@@ -20,6 +20,7 @@ var _embers: Array[Dictionary] = []
 var _puffs: Array[Dictionary] = []
 var _bubbles: Array[Dictionary] = []
 var _zone_materials: Dictionary = {}
+var _anim_accum := 0.0
 
 
 func configure(data: Dictionary) -> void:
@@ -38,7 +39,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_time += delta
+	_anim_accum += delta
+	if _anim_accum < 1.0 / 30.0:
+		return
+	_time += _anim_accum
+	_anim_accum = 0.0
 	if _zone_type == ZoneCfg.ZONE_GAS:
 		_animate_gas()
 	else:

@@ -1091,7 +1091,7 @@ func _build_ui() -> void:
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏/拆雷/推车（点按粘手）    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    3 小药    4 大药    点击背包可用道具    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏/拆雷    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    3 小药    4 大药    点击背包可用道具    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
 		18, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
