@@ -25,6 +25,7 @@
   - `scripts/ui/hud.gd`：新增 5 格可视化背包面板 `_build_inventory_panel()`（位于左上状态面板右侧，标题“背包”，5 个 54×54 按钮，TextureRect 图标 + 右下数量 Label + tooltip；空/满/眩晕禁用；点击触发 `inventory_slot_requested`）；`_update_inventory_ui()` 刷新；移除触屏小/大药按钮与旧信号，保留 3/4 键；搜索进度 `set_search_progress(value, prefix)` 支持“拆除地雷…”；状态文本去掉药包计数，改为生命 X/Y 心与恢复中标记；桌面提示/触屏提示更新。`scripts/core/input_setup.gd` 新增 `use_small_medkit`（3）与 `use_large_medkit`（4）。
 - 验证：`python tools/subset_font.py`（886 字符 / 754 汉字 / 243,420 字节，已内嵌 `export/web_shell.html`）；`godot --headless --import` exit 0；无界面启动 `scenes/main.tscn` 与 `scenes/game/training_yard.tscn -- --seed=12345` exit 0（仅退出时 `ObjectDB instances leaked / resources still in use` 清理警告）；Web 导出 exit 0：9 个文件合计 37,649,215 B（`index.html` 340,541、`index.pck` 4,964,128、`index.wasm` 32,012,415、`index.js` 282,807 等），`GODOT_THREADS_ENABLED=false`。按用户要求未做自动试玩/浏览器实测。
 - 部署：提交 `b970413`「0.5: 拆雷、5格背包与随机危险区」已推送 main；GitHub Actions run `53263527819` 构建 + 部署成功（2027-01-02 15:03 左右）；首次 `git push` 直连被重置，经代理 `127.0.0.1:7897` 重试成功；待用户试玩验收。
+- 后续修复（用户 m06610 截图反馈）：背包面板原先挂在顶部栏内，与居中体力条重叠；现将 `_inventory_panel` 从顶部 HBox 移出、直接挂到 `_root`，新增 `_position_inventory_panel()`：桌面端锚定左下角、位于底部按键提示条上方（offset Rect2(24,-208,330,112)），触屏端位于摇杆上方（Rect2(24,-416,330,112)），并在 `_apply_touch_visibility()` 切换触屏界面时同步重新定位；不再与按键提示/摇杆/体力条重叠。导入、Web 导出通过（9 文件 37,649,247 B）。
 
 ### 2027-01-02 0.5 生命与物资系统（用户 m05731）
 

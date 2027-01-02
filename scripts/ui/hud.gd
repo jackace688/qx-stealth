@@ -667,6 +667,7 @@ func _apply_touch_visibility() -> void:
 	_touch_layer_shown = should_show
 	_touch_layer.visible = should_show
 	_desktop_hint.visible = not should_show
+	_position_inventory_panel()
 	if not should_show:
 		_joystick.reset_value()
 		if _player != null and is_instance_valid(_player):
@@ -1291,10 +1292,6 @@ func _build_ui() -> void:
 
 
 func _build_inventory_panel() -> void:
-	var top_bar := _status_panel.get_parent() as HBoxContainer
-	if top_bar == null:
-		return
-	top_bar.add_theme_constant_override("separation", 12)
 	_inventory_panel = PanelContainer.new()
 	_inventory_panel.name = "InventoryPanel"
 	_inventory_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1348,7 +1345,18 @@ func _build_inventory_panel() -> void:
 		_place(count_label, 1.0, 0.0, 1.0, 1.0, Rect2(-34.0, 0.0, -4.0, -2.0))
 		_inventory_row.add_child(button)
 		_inventory_slot_views.append({"button": button, "icon": icon, "count": count_label})
-	top_bar.add_child(_inventory_panel)
+	_root.add_child(_inventory_panel)
+	_position_inventory_panel()
+
+
+## 背包固定在左下角：桌面端放在底部按键提示条上方；触屏端放在摇杆上方，避免重叠。
+func _position_inventory_panel() -> void:
+	if _inventory_panel == null:
+		return
+	if _touch_layer_shown:
+		_place(_inventory_panel, 0.0, 1.0, 0.0, 1.0, Rect2(24.0, -416.0, 330.0, 112.0))
+	else:
+		_place(_inventory_panel, 0.0, 1.0, 0.0, 1.0, Rect2(24.0, -208.0, 330.0, 112.0))
 
 
 func _inventory_slot_style(pressed: bool, hover: bool = false, disabled: bool = false) -> StyleBoxFlat:
