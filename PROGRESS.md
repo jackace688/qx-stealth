@@ -19,7 +19,7 @@
 - 地雷爆炸流畅过渡：`scripts/game/landmine.gd` 不再每次爆炸运行时创建球体网格/材质/Tween，只发出爆炸信号；`training_yard.gd` 加载时创建并预热 2 帧的 `ExplosionFlash` 网格与缓存材质，爆炸时复用：0.42s 平滑放大（`LANDMINE_BLAST_RADIUS*1.15`）并淡出；`hud.gd` 新增全屏暖色闪光 `flash_screen()`、事件提示每帧淡入/淡出；`iso_camera_rig.gd` 新增衰减式相机震动 `add_shake(0.22, 0.42)`；`audio_manager.gd` 启动时预加载全部音效与音乐，避免首次爆炸/播放时加载造成的尖峰。
 - 顺手修复：`training_yard._build_landmines()` 兼容手工关 `landmines` 的 `Vector3` 数据（之前 `_build_landmines` 报 `Trying to assign value of type 'Vector3' to a variable of type 'Dictionary'` 并中断手工关初始化）。
 - 验证：`python tools/subset_font.py`（827 字符/695 汉字/228,876 B）；`--headless --import` exit 0；新增临时无界面脚本 `build/check_fx.gd` 输出 `FX_CHECK_OK exploded=true lamps=3 all_visible=true`（exit 0，无 SCRIPT ERROR，仅退出时资源清理警告）；随机图种子 12345 无界面启动 exit 0；Web 导出 exit 0，9 个文件合计 37,461,725 B（`index.html` 320,267 B、`index.pck` 4,796,912 B、`index.wasm` 32,012,415 B；线程支持关闭）。未做浏览器实测/完整自动试玩，待用户试玩确认卡顿与爆炸过渡手感。
-- 提交与部署：待补。
+- 提交与部署：`44c0b66`（0.5: 修复灯光频闪卡顿并平滑地雷爆炸过渡，10 files changed, 219 insertions(+), 74 deletions(-)）已推送；Actions run `53248575165`（build + deploy）success；文档提交见下一条提交。
 
 ### 2027-01-02 0.5 性能优化：帧率（用户 m04861“优化帧率”）
 
