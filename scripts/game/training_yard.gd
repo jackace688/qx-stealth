@@ -10,6 +10,7 @@ const InputSetup = preload("res://scripts/core/input_setup.gd")
 const PlayerScript = preload("res://scripts/player/player.gd")
 const CameraRigScript = preload("res://scripts/game/iso_camera_rig.gd")
 const HudScript = preload("res://scripts/ui/hud.gd")
+const EnemyScript = preload("res://scripts/enemy/enemy.gd")
 const EnemyScene = preload("res://scenes/enemy/enemy.tscn")
 const TargetItemScript = preload("res://scripts/game/target_item.gd")
 const ExtractionScript = preload("res://scripts/game/extraction_zone.gd")
@@ -63,6 +64,7 @@ var _level: Dictionary = {}
 var _target_pickup_radius := 1.05
 var _target_name := "情报芯片"
 var _stone_counter := 0
+var _last_wanted_level := 0
 
 
 func _ready() -> void:
@@ -119,6 +121,14 @@ func _ready() -> void:
 		player.taser_used.connect(_on_taser_used)
 	if not player.pistol_fired.is_connected(_on_pistol_fired):
 		player.pistol_fired.connect(_on_pistol_fired)
+	if not AlertManager.wanted_level_changed.is_connected(_on_wanted_level_changed):
+		AlertManager.wanted_level_changed.connect(_on_wanted_level_changed)
+	if not player.hidden_changed.is_connected(_on_player_hidden_changed):
+		player.hidden_changed.connect(_on_player_hidden_changed)
+	if not player.stunned_changed.is_connected(_on_player_stunned_changed):
+		player.stunned_changed.connect(_on_player_stunned_changed)
+	_last_wanted_level = AlertManager.get_wanted_level()
+	AudioManager.play_music("game")
 	_update_objective_text()
 	apply_quality(_quality, false)
 	_apply_cmdline_options()
@@ -127,6 +137,7 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
+		AudioManager.play_sfx("ui_click")
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 	elif event.is_action_pressed("quality_toggle"):
 		get_viewport().set_input_as_handled()
@@ -221,6 +232,7 @@ func _update_stone_pickups() -> void:
 			if pickup.has_method("collect"):
 				pickup.call("collect")
 			_stone_pickups.remove_at(i)
+			AudioManager.play_sfx("pickup")
 
 
 func _update_equipment_pickups() -> void:
@@ -243,6 +255,7 @@ func _update_equipment_pickups() -> void:
 			if player.give_pistol():
 				pickup.call("collect")
 				_equipment_pickups.remove_at(i)
+				AudioManager.play_sfx("pickup_equipment")
 				if hud.has_method("set_message"):
 					hud.call("set_message", "获得消音手枪（R 开枪，开枪会升星）", 3.2)
 		elif kind == "ammo":
@@ -250,6 +263,7 @@ func _update_equipment_pickups() -> void:
 			if added > 0:
 				pickup.call("collect")
 				_equipment_pickups.remove_at(i)
+				AudioManager.play_sfx("pickup_equipment")
 				if hud.has_method("set_message"):
 					hud.call("set_message", "手枪弹药 +%d" % added, 2.4)
 
@@ -267,6 +281,7 @@ func _on_pistol_requested() -> void:
 
 
 func _on_taser_used(target: Node3D, from_position: Vector3, to_position: Vector3) -> void:
+	AudioManager.play_sfx("taser")
 	_spawn_tracer(from_position, to_position, Color(0.35, 0.95, 1.0, 1.0))
 	if hud.has_method("set_message"):
 		if target != null:
@@ -276,6 +291,7 @@ func _on_taser_used(target: Node3D, from_position: Vector3, to_position: Vector3
 
 
 func _on_pistol_fired(from_position: Vector3, to_position: Vector3) -> void:
+	AudioManager.play_sfx("pistol")
 	_spawn_tracer(from_position, to_position, Color(1.0, 0.78, 0.35, 1.0))
 	if hud.has_method("set_message"):
 		hud.call("set_message", "消音手枪开火：通缉 +1 星", 2.6)
@@ -311,6 +327,7 @@ func _spawn_tracer(from_position: Vector3, to_position: Vector3, color: Color) -
 
 
 func _on_landmine_exploded(_world_position: Vector3, player_hit: bool) -> void:
+	AudioManager.play_sfx("explosion")
 	if hud.has_method("set_message"):
 		if player_hit:
 			hud.call("set_message", "被地雷炸晕！通缉 +1 星", 3.0)
@@ -355,6 +372,7 @@ func _on_throw_requested() -> void:
 	stone.name = "Stone_%d" % _stone_counter
 	add_child(stone)
 	stone.call("launch", player.call("get_throw_origin"), player.call("get_throw_target"))
+	AudioManager.play_sfx("stone_throw")
 
 
 func _on_enemy_captured() -> void:
@@ -367,10 +385,13 @@ func _on_enemy_captured() -> void:
 	for enemy in _enemies:
 		if enemy != null and is_instance_valid(enemy):
 			enemy.set_physics_process(false)
+	AudioManager.stop_music()
+	AudioManager.play_sfx("defeat")
 	hud.show_failure()
 
 
 func _on_target_collected() -> void:
+	AudioManager.play_sfx("target_collected")
 	if _extraction != null:
 		_extraction.call("set_active", true)
 	_update_objective_text()
@@ -394,6 +415,8 @@ func _on_victory() -> void:
 		var next_button = hud.call("get_next_level_button")
 		if next_button != null:
 			next_button.text = "换一张地图" if generated else "下一关"
+	AudioManager.stop_music()
+	AudioManager.play_sfx("victory")
 	hud.show_victory()
 
 
@@ -413,18 +436,21 @@ func _flat_distance(a: Vector3, b: Vector3) -> float:
 
 
 func _on_restart_requested() -> void:
+	AudioManager.play_sfx("ui_click")
 	_game_over = false
 	_victory = false
 	get_tree().change_scene_to_file(TRAINING_YARD_SCENE)
 
 
 func _on_menu_requested() -> void:
+	AudioManager.play_sfx("ui_click")
 	_game_over = false
 	_victory = false
 	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 
 
 func _on_next_level_requested() -> void:
+	AudioManager.play_sfx("ui_click")
 	if bool(_level.get("generated", false)):
 		var spec: Dictionary = MapGenerator.generate(-1)
 		if spec.is_empty():
@@ -1264,7 +1290,38 @@ func _spawn_enemies() -> void:
 		enemy.call("configure", start_pos, start_yaw, patrol, player)
 		if enemy.has_signal("captured_player"):
 			enemy.connect("captured_player", _on_enemy_captured)
+		if enemy.has_signal("state_changed"):
+			enemy.connect("state_changed", _on_enemy_state_changed)
 		_enemies.append(enemy)
+
+
+func _on_enemy_state_changed(state: int) -> void:
+	match state:
+		EnemyScript.State.SUSPICIOUS:
+			AudioManager.play_sfx("suspicious")
+		EnemyScript.State.DISCOVERED:
+			AudioManager.play_sfx("discovered")
+		EnemyScript.State.CHASE:
+			AudioManager.play_sfx("chase")
+		EnemyScript.State.SEARCH:
+			AudioManager.play_sfx("search")
+
+
+func _on_wanted_level_changed(level: int) -> void:
+	if level > _last_wanted_level:
+		AudioManager.play_sfx("wanted_up")
+	elif level <= 0 and _last_wanted_level > 0:
+		AudioManager.play_sfx("wanted_clear")
+	_last_wanted_level = level
+
+
+func _on_player_hidden_changed(hidden: bool) -> void:
+	AudioManager.play_sfx("hide" if hidden else "unhide")
+
+
+func _on_player_stunned_changed(stunned: bool) -> void:
+	if stunned:
+		AudioManager.play_sfx("stun")
 
 
 func get_enemies() -> Array:

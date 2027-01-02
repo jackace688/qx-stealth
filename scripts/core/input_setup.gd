@@ -18,6 +18,7 @@ const ACTIONS := {
 	"debug_toggle": [KEY_F3],
 	"quality_toggle": [KEY_F8],
 	"toggle_touch_ui": [KEY_F9],
+	"mute_audio": [KEY_M],
 }
 
 

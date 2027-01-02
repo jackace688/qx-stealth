@@ -665,11 +665,13 @@ func _sync_mode_buttons(mode: int) -> void:
 
 
 func _on_crouch_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	if _player != null and is_instance_valid(_player):
 		_player.toggle_crouch()
 
 
 func _on_sprint_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	if _player != null and is_instance_valid(_player):
 		_player.toggle_sprint()
 
@@ -680,30 +682,37 @@ func _on_joystick_changed(value: Vector2) -> void:
 
 
 func _on_restart_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	restart_requested.emit()
 
 
 func _on_menu_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	menu_requested.emit()
 
 
 func _on_interact_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	interact_requested.emit()
 
 
 func _on_throw_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	throw_requested.emit()
 
 
 func _on_taser_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	taser_requested.emit()
 
 
 func _on_pistol_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	pistol_requested.emit()
 
 
 func _on_next_level_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	next_level_requested.emit()
 
 
@@ -836,7 +845,7 @@ func _build_ui() -> void:
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    F8 画质    F3 调试    F9 触控    Esc 返回",
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
 		18, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

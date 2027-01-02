@@ -1,0 +1,195 @@
+extends Node
+## 0.5 统一音频管理器（autoload: AudioManager）：
+## - 管理 12 路音效播放池、菜单/游戏背景音乐；
+## - 订阅 SoundEvents 噪音事件，自动把玩家脚步/石子落地映射为音效；
+## - 提供主音量档位与静音设置（写入 user://settings.cfg 的 audio 段，M 键可切换静音）。
+## 具体事件名、音量与资源路径见 config/audio_config.gd。
+
+const AudioCfg = preload("res://config/audio_config.gd")
+const SFX_POOL_SIZE := 12
+
+var _volume := AudioCfg.DEFAULT_VOLUME
+var _last_nonzero_volume := AudioCfg.DEFAULT_VOLUME
+var _sfx_players: Array[AudioStreamPlayer] = []
+var _sfx_streams: Dictionary = {}
+var _music_streams: Dictionary = {}
+var _music_player: AudioStreamPlayer
+var _current_music := ""
+var _sfx_cursor := 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_volume = AudioCfg.load_volume()
+	if _volume > 0.001:
+		_last_nonzero_volume = _volume
+	_apply_volume()
+
+	_music_player = AudioStreamPlayer.new()
+	_music_player.name = "MusicPlayer"
+	_music_player.bus = "Master"
+	add_child(_music_player)
+	_music_player.finished.connect(_on_music_finished)
+
+	for i in range(SFX_POOL_SIZE):
+		var player := AudioStreamPlayer.new()
+		player.name = "SfxPlayer%d" % i
+		player.bus = "Master"
+		add_child(player)
+		_sfx_players.append(player)
+
+	if SoundEvents.has_signal("noise_emitted"):
+		if not SoundEvents.noise_emitted.is_connected(_on_noise_emitted):
+			SoundEvents.noise_emitted.connect(_on_noise_emitted)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not InputMap.has_action("mute_audio"):
+		return
+	if event.is_action_pressed("mute_audio"):
+		toggle_mute()
+		get_viewport().set_input_as_handled()
+
+
+func _exit_tree() -> void:
+	if _music_player != null:
+		_music_player.stop()
+	for player in _sfx_players:
+		player.stop()
+	_sfx_streams.clear()
+	_music_streams.clear()
+
+
+## 播放一个短音效；volume_offset_db 为相对配置音量的偏移（dB）。
+func play_sfx(event_name: String, volume_offset_db: float = 0.0) -> void:
+	if not AudioCfg.SFX.has(event_name) or _sfx_players.is_empty():
+		return
+	var entry: Dictionary = AudioCfg.SFX[event_name]
+	var stream: AudioStream = _get_sfx_stream(event_name, String(entry.get("path", "")))
+	if stream == null:
+		return
+	var player := _pick_sfx_player()
+	player.stream = stream
+	player.volume_db = float(entry.get("volume_db", 0.0)) + volume_offset_db
+	var jitter := float(entry.get("pitch_jitter", 0.0))
+	player.pitch_scale = 1.0 + randf_range(-jitter, jitter) if jitter > 0.0 else 1.0
+	player.play()
+
+
+## 播放循环背景音乐；track 取值 "menu"/"game"，空字符串表示停止。
+func play_music(track: String) -> void:
+	if _music_player == null:
+		return
+	if track == _current_music and _music_player.playing:
+		return
+	if track == "" or not AudioCfg.MUSIC.has(track):
+		stop_music()
+		return
+	var entry: Dictionary = AudioCfg.MUSIC[track]
+	var stream: AudioStream = _get_music_stream(track, String(entry.get("path", "")))
+	if stream == null:
+		return
+	_current_music = track
+	_music_player.stream = stream
+	_music_player.volume_db = float(entry.get("volume_db", -12.0))
+	_music_player.play()
+
+
+func stop_music() -> void:
+	_current_music = ""
+	if _music_player != null:
+		_music_player.stop()
+
+
+func get_volume() -> float:
+	return _volume
+
+
+func get_volume_label() -> String:
+	return AudioCfg.get_volume_label(_volume)
+
+
+func is_muted() -> bool:
+	return _volume <= 0.001
+
+
+func set_volume(volume: float) -> void:
+	_volume = clampf(volume, 0.0, 1.0)
+	if _volume > 0.001:
+		_last_nonzero_volume = _volume
+	_apply_volume()
+	AudioCfg.save_volume(_volume)
+
+
+## 菜单“音量”按钮：按 0% → 25% → 50% → 75% → 100% → 0% 循环。
+func cycle_volume() -> float:
+	set_volume(AudioCfg.get_next_volume(_volume))
+	return _volume
+
+
+## 静音/取消静音：恢复上一次非零音量。
+func toggle_mute() -> float:
+	if _volume > 0.001:
+		set_volume(0.0)
+	else:
+		set_volume(maxf(_last_nonzero_volume, AudioCfg.DEFAULT_VOLUME))
+	return _volume
+
+
+func _apply_volume() -> void:
+	AudioServer.set_bus_mute(0, _volume <= 0.001)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(_volume, 0.001)))
+
+
+func _pick_sfx_player() -> AudioStreamPlayer:
+	for player in _sfx_players:
+		if not player.playing:
+			return player
+	_sfx_cursor = (_sfx_cursor + 1) % _sfx_players.size()
+	return _sfx_players[_sfx_cursor]
+
+
+func _get_sfx_stream(event_name: String, path: String) -> AudioStream:
+	if _sfx_streams.has(event_name):
+		return _sfx_streams[event_name] as AudioStream
+	if not ResourceLoader.exists(path):
+		push_warning("AudioManager: 缺少音效资源 %s" % path)
+		_sfx_streams[event_name] = null
+		return null
+	var stream := load(path) as AudioStream
+	_sfx_streams[event_name] = stream
+	return stream
+
+
+func _get_music_stream(track: String, path: String) -> AudioStream:
+	if _music_streams.has(track):
+		return _music_streams[track] as AudioStream
+	if not ResourceLoader.exists(path):
+		push_warning("AudioManager: 缺少音乐资源 %s" % path)
+		_music_streams[track] = null
+		return null
+	var stream := load(path) as AudioStream
+	_music_streams[track] = stream
+	return stream
+
+
+func _on_music_finished() -> void:
+	if _current_music != "" and _music_player != null and _music_player.stream != null:
+		_music_player.play()
+
+
+## SoundEvents 噪音总线 → 脚步/石子落地音效。
+func _on_noise_emitted(_position: Vector3, radius: float, source: Node) -> void:
+	if source == null or not is_instance_valid(source):
+		return
+	if source.is_in_group("stone_projectile"):
+		play_sfx("stone_land")
+		return
+	if source.has_method("get_move_mode_name") and radius <= 6.0:
+		var mode_name := String(source.call("get_move_mode_name"))
+		if mode_name == "奔跑":
+			play_sfx("footstep_sprint")
+		elif mode_name == "蹲下":
+			play_sfx("footstep_crouch")
+		else:
+			play_sfx("footstep_walk")

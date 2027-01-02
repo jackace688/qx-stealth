@@ -42,13 +42,13 @@ grow_vertical = 2
 
 [node name="VBox" type="VBoxContainer" parent="UI/Root/Center"]
 layout_mode = 2
-theme_override_constants/separation = 32
+theme_override_constants/separation = 20
 
 [node name="Title" type="Label" parent="UI/Root/Center/VBox"]
 layout_mode = 2
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 40
-text = "潜行 · 0.4 道具与武器"
+text = "潜行 · 0.5 打磨"
 horizontal_alignment = 1
 
 [node name="StartButton" type="Button" parent="UI/Root/Center/VBox"]

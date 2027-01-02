@@ -4,13 +4,26 @@
 
 ## 当前状态
 
-- 当前版本：**0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人、主菜单动态背景）+ 0.5 模型与贴图升级第一批 + 第二轮（门洞并入墙体、参考图风格材质重做）**（0.4 在 0.3 基础上新增电击器、消音手枪、有限弹药、体力条、地雷“眩晕 + 升星 + 引敌”、通用受击接口、道具基类；随机地图扩大至 60×48 米、6–8 房间、基础敌人 4–5 名（加强巡逻最多 6 名）、地雷 8–12 颗；Web 启动加载动画/加载页；主菜单 2D 动态背景与难度方案 2；0.5 第一批为原创 CC0 贴图 6 张、Blender 生成木箱/油桶/倒角梁 GLB；第二轮按用户参考图重做暖灰石砌墙/深石板地/木铁材质，并将门洞/门楣直接并入 3D 合并墙体网格；待用户试玩验收）
+- 当前版本：**0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人、主菜单动态背景）+ 0.5 模型与贴图升级第一批 + 第二轮（门洞并入墙体、参考图风格材质重做）+ 0.5 统一音效与音量/静音设置**（0.4 在 0.3 基础上新增电击器、消音手枪、有限弹药、体力条、地雷“眩晕 + 升星 + 引敌”、通用受击接口、道具基类；随机地图扩大至 60×48 米、6–8 房间、基础敌人 4–5 名（加强巡逻最多 6 名）、地雷 8–12 颗；Web 启动加载动画/加载页；主菜单 2D 动态背景与难度方案 2；0.5 第一批为原创 CC0 贴图 6 张、Blender 生成木箱/油桶/倒角梁 GLB；第二轮按用户参考图重做暖灰石砌墙/深石板地/木铁材质，并将门洞/门楣直接并入 3D 合并墙体网格；0.5 音效为原创程序合成的 23 个短音效 + 2 首背景音乐，统一经 `AudioManager` 播放，主菜单音量按钮 0–100% 循环、M 键静音；模型贴图与音效均待用户试玩/试听验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（含 2027-01-02 门楣接缝/性能修复，提交 f1ab201 及之前 9b726cf）；0.4 道具与武器（含加载页、主菜单动态背景、难度方案 2）已实现并上线；0.5 模型与贴图升级第一批已上线；第二轮（门洞/门楣并入墙体合并网格 + 材质重做，提交 6eb6789）已实现并上线，待用户试玩验收
-- 下一步：用户试玩 0.5 模型贴图升级并反馈问题；0.5 后续音效、手机体验、画面进一步打磨（可选独立石拱大门/倒角装饰等）、难度分级按用户确认后的排期推进；新手引导用户已明确不需要，不做；5 星大规模追捕扩展不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
+- 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（含 2027-01-02 门楣接缝/性能修复，提交 f1ab201 及之前 9b726cf）；0.4 道具与武器（含加载页、主菜单动态背景、难度方案 2）已实现并上线；0.5 模型与贴图升级第一批已上线；第二轮（门洞/门楣并入墙体合并网格 + 材质重做，提交 6eb6789）已实现并上线；0.5 音效与音量/静音设置已实现并上线（见下方 0.5 音效记录），以上 0.5 变更待用户试玩/试听验收
+- 下一步：用户试玩 0.5 模型贴图并试听音效、反馈问题；0.5 后续手机体验、画面进一步打磨（可选独立石拱大门/倒角装饰等）、难度分级按用户确认后的排期推进；新手引导用户已明确不需要，不做；5 星大规模追捕扩展不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-02 0.5 统一音效、音量与静音设置（用户 m04631 批准先做声音）
+
+- 需求：用户 2027-01-02 批准下一步先做声音系统与音效；要求统一声音事件系统、提供音量/静音设置；沿用用户规则：不做自动冒烟/试玩测试，只做必要导入、启动、导出检查并上线，由用户实际试听/试玩反馈。
+- 实现：
+  - 原创音频资产：新增 `tools/generate_audio.py`（Python + NumPy，固定种子程序合成，单声道 16-bit 22050 Hz，CC0 项目原创）。生成 23 个短音效到 `assets/audio/sfx/`：`footstep_walk/footstep_sprint/footstep_crouch/suspicious/discovered/chase/search/wanted_up/wanted_clear/taser/pistol/explosion/stone_throw/stone_land/pickup/pickup_equipment/hide/unhide/stun/target_collected/victory/defeat/ui_click.wav`，以及 `assets/audio/music/music_menu.wav`、`music_game.wav`（各 20 秒循环）。
+  - 配置：新增 `config/audio_config.gd`（设置存 `user://settings.cfg` 的 `audio` 段；默认音量 0.75；循环档位 0/0.25/0.5/0.75/1.0；音效表含 path/volume_db/pitch_jitter；音乐音量 menu −12 dB、game −15 dB；`load_volume/save_volume/get_next_volume/get_volume_label`）。
+  - 统一播放：新增 `scripts/core/audio_manager.gd`，注册为 autoload `AudioManager`；12 路 SFX 播放器池、随机音高抖动、资源缓存、背景音乐循环播放（`play_music("menu"/"game")`、同曲不重启、`stop_music`）、Master 总线音量/静音（`set_volume/cycle_volume/toggle_mute`）、`mute_audio`（M 键）响应；监听 `SoundEvents.noise_emitted`，把玩家脚步声（按移动模式）与石子落地自动映射为音效。
+  - 输入/菜单：`scripts/core/input_setup.gd` 新增 `mute_audio`（M）；`scripts/main.gd` 预加载 InputSetup，进入主菜单播 `menu` 音乐；新增“音量”按钮（260×56，插在画质按钮下），点击循环 0/25/50/75/100% 并持久化，播 UI 点击音，提供 `get_volume_button()`；主菜单标题改为“潜行 · 0.5 打磨”，`scenes/main.tscn` 的 VBox 间距由 32 改为 20 以适配新增按钮不裁切。
+  - HUD/场景事件：`scripts/ui/hud.gd` 各触屏/菜单按钮按下时播 `ui_click`，键鼠提示加入“M 静音”；`scripts/game/training_yard.gd` 进入关卡播 `game` 音乐，接入 `AlertManager.wanted_level_changed`（升星 wanted_up / 归零 wanted_clear）、敌人 `state_changed`（SUSPICIOUS→suspicious、DISCOVERED→discovered、CHASE→chase、SEARCH→search）、玩家 `hidden_changed`（hide/unhide）、`stunned_changed`（stun）、`taser_used`（taser）、`pistol_fired`（pistol）、`landmine.exploded`（explosion）、`throw_requested`（stone_throw）、石头/装备拾取（pickup/pickup_equipment）、目标收集（target_collected）、胜利/失败（victory/defeat 并停止音乐）、ESC/重开/回菜单/下一关（ui_click）。
+  - 字体：新增中文/符号文字后重跑 `tools/subset_font.py`，子集 812 字符 / 680 汉字 / 225,108 B，已内嵌到 `export/web_shell.html`。
+- 验证：Godot `--headless --import` 退出码 0；`res://scenes/main.tscn` 与 `res://scenes/game/training_yard.tscn -- --seed=12345` 无界面启动退出码 0（stderr 有 headless 音频退出提示 `WARNING: 2 ObjectDB instances were leaked at exit` / `ERROR: 1 resources still in use at exit`，已试加 `_exit_tree` 清理仍未消除，退出码正常，浏览器与导出不受影响）；Web 导出退出码 0，9 个文件合计 **37,448,685 B**（`index.html` 315,243 B、`index.pck` 4,788,896 B、`index.wasm` 32,012,415 B、`index.js` 282,807 B 等，`GODOT_THREADS_ENABLED=false`）；本地无头 Chrome 预览（1262×568）确认主菜单新增“音量：75%”按钮、整体不裁切，点击后变为“音量：100%”，音量循环生效（`assets/audio` 已入 Web 构建）。未做自动冒烟/完整试玩；实际音色、强弱与各事件触发音量待用户试听反馈。
+- 文档/部署：更新 `CREDITS.md` 音效/音乐章节（均为项目原创 CC0，生成脚本与用途清单）、`ROADMAP.md` 顶部与 0.5 音效项、`PROGRESS.md` 当前状态与本记录；提交并推送全部音频相关改动与字体/文档，GitHub Actions 导出部署结果见提交后的线上验证记录。
 
 ### 2027-01-02 0.5 模型与贴图第二轮：门洞并入墙体 + 参考图材质重做（用户反馈）
 

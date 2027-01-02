@@ -4,6 +4,7 @@ extends Node3D
 ## 关卡数据在 config/level_config.gd，新增文字后需重跑 tools/subset_font.py。
 
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
+const InputSetup := preload("res://scripts/core/input_setup.gd")
 const QualityConfig := preload("res://config/quality_config.gd")
 const LevelConfig := preload("res://config/level_config.gd")
 const MapGenerator := preload("res://scripts/game/map_generator.gd")
@@ -19,17 +20,37 @@ var _starting := false
 var _quality := QualityConfig.QUALITY_HIGH
 var _level_buttons: Array[Button] = []
 var _random_button: Button
+var _volume_button: Button
 
 
 func _ready() -> void:
+	InputSetup.ensure_actions()
 	_quality = QualityConfig.load_quality()
+	AudioManager.play_music("menu")
 	start_button.pressed.connect(_on_start_pressed)
 	quality_button.pressed.connect(_on_quality_pressed)
+	_build_audio_button()
 	_build_level_buttons()
 	_refresh_quality_button()
+	_refresh_volume_button()
 	_apply_menu_background()
-	status_label.text = "阶段 0.4：道具武器 · 地雷 · 体力与随机大地图"
+	status_label.text = "阶段 0.5：统一音效 · 音量与静音设置"
 	start_button.grab_focus()
+
+
+func _build_audio_button() -> void:
+	var font := load(FONT_PATH) as Font
+	_volume_button = Button.new()
+	_volume_button.name = "VolumeButton"
+	_volume_button.text = AudioManager.get_volume_label()
+	_volume_button.custom_minimum_size = Vector2(260.0, 56.0)
+	_volume_button.focus_mode = Control.FOCUS_ALL
+	if font != null:
+		_volume_button.add_theme_font_override("font", font)
+	_volume_button.add_theme_font_size_override("font_size", 24)
+	_volume_button.pressed.connect(_on_volume_pressed)
+	vbox.add_child(_volume_button)
+	vbox.move_child(_volume_button, status_label.get_index())
 
 
 func _build_level_buttons() -> void:
@@ -64,8 +85,11 @@ func _start_selected_level() -> void:
 	if _starting:
 		return
 	_starting = true
+	AudioManager.play_sfx("ui_click")
 	start_button.disabled = true
 	quality_button.disabled = true
+	if _volume_button != null:
+		_volume_button.disabled = true
 	for button in _level_buttons:
 		button.disabled = true
 	if _random_button != null:
@@ -99,10 +123,22 @@ func _on_random_pressed() -> void:
 
 
 func _on_quality_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
 	_quality = QualityConfig.toggle_quality(_quality)
 	QualityConfig.save_quality(_quality)
 	_refresh_quality_button()
 	_apply_menu_background()
+
+
+func _on_volume_pressed() -> void:
+	AudioManager.cycle_volume()
+	_refresh_volume_button()
+	AudioManager.play_sfx("ui_click")
+
+
+func _refresh_volume_button() -> void:
+	if _volume_button != null:
+		_volume_button.text = AudioManager.get_volume_label()
 
 
 func _refresh_quality_button() -> void:
@@ -131,3 +167,7 @@ func get_level_buttons() -> Array:
 
 func get_random_button() -> Button:
 	return _random_button
+
+
+func get_volume_button() -> Button:
+	return _volume_button

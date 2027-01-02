@@ -58,4 +58,9 @@
 
 ## 音效 / 音乐
 
-- 尚未引入（0.5 阶段）。
+### 程序合成音效与背景音乐（0.5 引入，2027-01-02）
+
+- 文件：`assets/audio/sfx/*.wav`（23 个短音效：脚步 3 种、警觉/发现、追击/搜索、通缉升星/消星、电击器、消音手枪、地雷爆炸、石子投掷/落地、普通拾取/装备拾取、躲藏/出柜、眩晕、目标收集、胜利、失败、UI 点击）；`assets/audio/music/music_menu.wav`、`assets/audio/music/music_game.wav`（各 20 秒，循环播放）
+- 生成：`tools/generate_audio.py`（Python + NumPy，固定随机种子程序合成，单声道 16-bit PCM、22050 Hz），全部为本项目原创，不含任何第三方采样
+- 许可证：CC0 1.0 Universal（项目原创贡献）— 见 `licenses/Project-Generated-CC0.txt`
+- 用途：由 `scripts/core/audio_manager.gd`（autoload `AudioManager`）统一播放；音量与静音设置由 `config/audio_config.gd` 管理并持久化到 `user://settings.cfg`；主菜单“音量”按钮循环 0/25/50/75/100%，M 键静音
