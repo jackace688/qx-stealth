@@ -12,6 +12,8 @@ const METAL_TEXTURE = preload("res://assets/textures/metal_drum.png")
 var _model: Node3D
 var _push_requested := false
 var _push_dir := Vector3.FORWARD
+var _has_push_dir := false
+var _push_speed_override := -1.0
 var _noise_timer := 0.0
 var _hit_cooldowns: Dictionary = {}
 var _initialized := false
@@ -42,7 +44,7 @@ func _ready() -> void:
 	set_physics_process(true)
 
 
-func set_push_input(active: bool, direction: Vector3) -> void:
+func set_push_input(active: bool, direction: Vector3, target_speed: float = -1.0) -> void:
 	if not _initialized:
 		return
 	_push_requested = active
@@ -50,10 +52,19 @@ func set_push_input(active: bool, direction: Vector3) -> void:
 		var flat := Vector3(direction.x, 0.0, direction.z)
 		if flat.length_squared() > 0.0001:
 			_push_dir = flat.normalized()
+			_has_push_dir = true
+		else:
+			_has_push_dir = false
+		_push_speed_override = target_speed
+	else:
+		_has_push_dir = false
+		_push_speed_override = -1.0
 
 
 func stop_pushing() -> void:
 	_push_requested = false
+	_has_push_dir = false
+	_push_speed_override = -1.0
 
 
 func is_being_pushed() -> bool:
@@ -68,11 +79,23 @@ func get_speed() -> float:
 	return velocity.length()
 
 
+## 手推车车体视为无敌：不接收爆炸/伤害，被地雷引爆后不会消失或变形。
+func is_invincible() -> bool:
+	return true
+
+
+func apply_hit(_hit: Dictionary) -> void:
+	return
+
+
 func _physics_process(delta: float) -> void:
 	if not _initialized:
 		return
-	if _push_requested:
-		var target_velocity: Vector3 = _push_dir * CartCfg.PUSH_SPEED
+	if _push_requested and _has_push_dir:
+		var move_speed: float = CartCfg.PUSH_SPEED
+		if _push_speed_override > 0.0:
+			move_speed = maxf(_push_speed_override, CartCfg.PUSH_SPEED)
+		var target_velocity: Vector3 = _push_dir * move_speed
 		velocity = velocity.move_toward(target_velocity, CartCfg.PUSH_ACCELERATION * delta)
 	else:
 		velocity = velocity.move_toward(Vector3.ZERO, CartCfg.SLIDE_DECELERATION * delta)

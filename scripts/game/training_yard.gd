@@ -1733,11 +1733,14 @@ func _update_cart_push() -> void:
 			continue
 		var cart := cart_v as Node3D
 		if cart == target_cart:
-			var direction: Vector3 = cart.global_position - player.global_position
-			direction.y = 0.0
-			if direction.length_squared() < 0.0001:
-				direction = -player.global_transform.basis.z
-			cart.call("set_push_input", true, direction.normalized())
+			# 握住后跟随玩家移动方向：推、拉、左右转都可以，玩家停下时车靠滑行减速停下。
+			var move_direction: Vector3 = player.move_dir
+			move_direction.y = 0.0
+			if move_direction.length_squared() > 0.0025:
+				var move_speed: float = maxf(player.velocity.length(), CartCfg.PUSH_SPEED)
+				cart.call("set_push_input", true, move_direction.normalized(), move_speed)
+			else:
+				cart.call("set_push_input", true, Vector3.ZERO)
 		else:
 			cart.call("set_push_input", false, Vector3.ZERO)
 
