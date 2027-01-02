@@ -30,6 +30,7 @@
   - 优化前后同环境随机地图高画质（无头硬件 Chrome，10 秒→12 秒）：平均帧间隔约 15.95ms → 9.7ms（禁用视野扇面时对照 ≈9.67ms），视野/查询/HUD 优化已消除主要代码热点。
   - 导入 `--import` exit 0、无界面启动 exit 0、Web 导出 exit 0；`build/web` 10 个文件合计 35,491,244 B，`GODOT_THREADS_ENABLED=false`。
 - 验证约定：按用户要求不自跑冒烟测试；本轮仅做必要导入/导出与一次实测。`build/` 下临时测量脚本与截图不入库；Blender 5.3.1 已确认可用但本次根因是共面几何重叠，不需要更换材质模型。
+- 提交与线上验证：提交 `9b726cf`「修复随机地图门楣接缝闪烁并优化Web卡顿」已推送 `main`；GitHub Actions 运行 `53223571183` 的 build 与 deploy 全部 success。线上 `https://ikun-god.ccwu.cc/?v=03fix` 用硬件 GPU 无头 Chrome 打开确认：主菜单显示“潜行 · 0.3 通缉星级”；点击“随机大地图”进入种子 512212084 的地图，门洞立柱/门楣与墙体连接处无斜纹闪烁；控制台仅有引擎/OpenGL 信息与 WebGL ReadPixels 性能提示。截图 `build/online-fix03-menu.png`、`build/online-fix03-random.png`。手机/PC 实际试玩中的卡顿感受需用户确认。
 
 ### 2027-01-01 0.3 后续修复：随机地图残留闪烁 + 卡顿优化（用户反馈）
 
