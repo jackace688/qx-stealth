@@ -25,7 +25,7 @@
   - 第一阶段（点光源 + 阴影贴图/距离 + 视野相位）：avg 13.87 / p50 10 / p95 35 / p99 70.1 / max 95 / over50 12（6s，433 帧）。
   - 第二阶段（再加墙体 UV 非三平面 + 地面合并）：avg 10.71 / p50 10 / p95 30 / p99 50 / max 69.9 / over50 5（6s，561 帧）。
   - `godot --headless --import` exit 0；`res://scenes/game/training_yard.tscn -- --seed=12345` 无界面启动 exit 0；Web 导出 exit 0，9 个文件合计 37,450,589 B（`index.pck` 4,790,800 B、`index.html` 315,243 B、`index.wasm` 32,012,415 B、`index.js` 282,807 B），`GODOT_THREADS_ENABLED=false`。未做完整自动试玩；本地浏览器仅打开随机地图截图/测帧。
-- 提交与部署：提交 `待补` 已推送 `main`；GitHub Actions run `待补` 的 build 与 deploy 全部 success，线上入口 https://ikun-god.ccwu.cc/ 已更新。实际流畅度与手机表现待用户试玩确认。
+- 提交与部署：提交 `49b433e`（0.5: 帧率优化（点光源裁剪、阴影/贴图负担与视野刷新错峰））已推送 `main`；GitHub Actions run `53245686263` 的 build 与 deploy 全部 success（完成时间 2027-01-02 04:04:43Z），线上入口 https://ikun-god.ccwu.cc/ 已更新。实际流畅度与手机表现待用户试玩确认。
 
 ### 2027-01-02 0.5 统一音效、音量与静音设置（用户 m04631 批准先做声音）
 
