@@ -74,9 +74,12 @@
 - 生成：`tools/generate_audio.py`（Python + NumPy，固定随机种子程序合成，单声道 16-bit PCM、22050 Hz），全部为本项目原创，不含任何第三方采样
 - 许可证：CC0 1.0 Universal（项目原创贡献）— 见 `licenses/Project-Generated-CC0.txt`
 
-### 用户提供背景音乐（0.5 替换，2027-01-02）
+### 用户提供背景音乐（0.5 起逐步增加，2027-01-02）
 
-- 文件：`assets/audio/music/mission_theme.mp3`（约 2.8 MB，由用户通过聊天提供的原文件 `bfcee0ed711244f19ddbcd9f9accba08.mp3` 复制入库）
-- 用途：按用户要求直接替换原菜单/游戏背景音乐（`config/audio_config.gd` 中 `menu` 与 `game` 均指向该曲）
+- 文件（按播放顺序）：
+  - `assets/audio/music/mission_theme.mp3`（约 2.8 MB，用户聊天原文件 `bfcee0ed711244f19ddbcd9f9accba08.mp3`）
+  - `assets/audio/music/track_01.mp3`（约 0.98 MB，用户聊天原文件 `2ef2ebc0b57345c88b1630a7b9fb9e22.mp3`）
+  - `assets/audio/music/track_02.mp3`（约 3.1 MB，用户聊天原文件 `551ec14430714aedb1fbb9f4a55e5ba3.mp3`）
+- 用途：按用户要求从开局起按上述顺序各播放一次，不循环、不提前切换；阵亡/胜利/返回菜单继续播放。以后新增曲目只需把 mp3 放进 `assets/audio/music/` 并追加到 `config/audio_config.gd` 的 `MUSIC_PLAYLIST` 末尾。
 - 授权说明：该文件由用户提供；如对外公开发布，请确认已获得原作者/权利方授权
 - 用途：由 `scripts/core/audio_manager.gd`（autoload `AudioManager`）统一播放；音量与静音设置由 `config/audio_config.gd` 管理并持久化到 `user://settings.cfg`；主菜单“音量”按钮循环 0/25/50/75/100%，M 键静音

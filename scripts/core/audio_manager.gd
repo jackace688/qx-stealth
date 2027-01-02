@@ -1,6 +1,6 @@
 extends Node
 ## 0.5 统一音频管理器（autoload: AudioManager）：
-## - 管理 12 路音效播放池、菜单/游戏背景音乐；
+## - 管理 12 路音效播放池，以及开局即开始、跨场景不重放的多曲音乐播放列表；
 ## - 订阅 SoundEvents 噪音事件，自动把玩家脚步/石子落地映射为音效；
 ## - 提供主音量档位与静音设置（写入 user://settings.cfg 的 audio 段，M 键可切换静音）。
 ## 具体事件名、音量与资源路径见 config/audio_config.gd。
@@ -12,9 +12,10 @@ var _volume := AudioCfg.DEFAULT_VOLUME
 var _last_nonzero_volume := AudioCfg.DEFAULT_VOLUME
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_streams: Dictionary = {}
-var _music_streams: Dictionary = {}
+var _music_streams: Array[AudioStream] = []
 var _music_player: AudioStreamPlayer
-var _current_music := ""
+var _music_index := -1
+var _music_playlist_started := false
 var _sfx_cursor := 0
 var _warmup_player: AudioStreamPlayer
 var _sfx_warmed := false
@@ -49,13 +50,12 @@ func _ready() -> void:
 		if not SoundEvents.noise_emitted.is_connected(_on_noise_emitted):
 			SoundEvents.noise_emitted.connect(_on_noise_emitted)
 
-	# 预加载全部音效与音乐，避免第一次播放时从磁盘读取造成卡顿。
+	# 预加载全部音效与两首音乐，避免第一次播放时从磁盘读取造成卡顿。
 	for event_key in AudioCfg.SFX:
 		var sfx_entry: Dictionary = AudioCfg.SFX[event_key]
 		_get_sfx_stream(String(event_key), String(sfx_entry.get("path", "")))
-	for track_key in AudioCfg.MUSIC:
-		var music_entry: Dictionary = AudioCfg.MUSIC[track_key]
-		_get_music_stream(String(track_key), String(music_entry.get("path", "")))
+	for path in AudioCfg.MUSIC_PLAYLIST:
+		_music_streams.append(_load_music_stream(path))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -109,29 +109,26 @@ func play_sfx(event_name: String, volume_offset_db: float = 0.0) -> void:
 	player.play()
 
 
-## 播放循环背景音乐；track 取值 "menu"/"game"，空字符串表示停止。
-func play_music(track: String) -> void:
-	if _music_player == null:
+## 从主菜单首次进入时启动音乐列表；之后无论切换关卡、返回菜单、胜利或阵亡，
+## 都只由当前曲目自然播完来推进下一首，不重头播放、不循环。
+func ensure_music_playlist_started() -> void:
+	if _music_playlist_started or _music_player == null:
 		return
-	if track == _current_music and _music_player.playing:
-		return
-	if track == "" or not AudioCfg.MUSIC.has(track):
-		stop_music()
-		return
-	var entry: Dictionary = AudioCfg.MUSIC[track]
-	var stream: AudioStream = _get_music_stream(track, String(entry.get("path", "")))
-	if stream == null:
-		return
-	_current_music = track
-	_music_player.stream = stream
-	_music_player.volume_db = float(entry.get("volume_db", -12.0))
-	_music_player.play()
+	_music_playlist_started = true
+	_music_index = 0 if not _music_streams.is_empty() else _music_streams.size()
+	_play_music_index(_music_index)
 
 
-func stop_music() -> void:
-	_current_music = ""
-	if _music_player != null:
-		_music_player.stop()
+func is_music_playlist_started() -> bool:
+	return _music_playlist_started
+
+
+func get_current_music_index() -> int:
+	return _music_index
+
+
+func get_music_playlist_size() -> int:
+	return _music_streams.size()
 
 
 func get_volume() -> float:
@@ -194,23 +191,37 @@ func _get_sfx_stream(event_name: String, path: String) -> AudioStream:
 	return stream
 
 
-func _get_music_stream(track: String, path: String) -> AudioStream:
-	if _music_streams.has(track):
-		return _music_streams[track] as AudioStream
+func _load_music_stream(path: String) -> AudioStream:
 	if not ResourceLoader.exists(path):
 		push_warning("AudioManager: 缺少音乐资源 %s" % path)
-		_music_streams[track] = null
 		return null
 	var stream := load(path) as AudioStream
 	if stream is AudioStreamMP3:
-		(stream as AudioStreamMP3).loop = true
-	_music_streams[track] = stream
+		(stream as AudioStreamMP3).loop = false
 	return stream
 
 
+func _play_music_index(index: int) -> void:
+	if _music_player == null or index < 0 or index >= _music_streams.size():
+		return
+	var stream := _music_streams[index]
+	if stream == null:
+		return
+	_music_player.stream = stream
+	_music_player.volume_db = AudioCfg.MUSIC_VOLUME_DB
+	_music_player.play()
+
+
 func _on_music_finished() -> void:
-	if _current_music != "" and _music_player != null and _music_player.stream != null:
-		_music_player.play()
+	if not _music_playlist_started or _music_player == null:
+		return
+	var next_index := _music_index + 1
+	if next_index >= _music_streams.size():
+		# 两首播完即结束，不回头重放。
+		_music_index = _music_streams.size()
+		return
+	_music_index = next_index
+	_play_music_index(_music_index)
 
 
 ## SoundEvents 噪音总线 → 脚步/石子落地音效。

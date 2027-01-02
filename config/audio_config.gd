@@ -1,7 +1,9 @@
 extends RefCounted
 ## 0.5 音频配置：音效事件表、背景音乐、音量档位与持久化设置。
 ## 音效为 tools/generate_audio.py 程序合成的原创素材（CC0）；
-## 背景音乐已按用户 2027-01-02 要求替换为用户提供的 mission_theme.mp3。
+## 背景音乐为用户提供的曲目：从开局起按顺序各播放一次，
+## 不循环、不提前切换，阵亡/胜利/返回菜单都继续播放。
+## 以后新增音乐：把 mp3 放进 assets/audio/music/，再往数组末尾追加路径即可。
 
 const SETTINGS_PATH := "user://settings.cfg"
 const SETTINGS_SECTION := "audio"
@@ -34,10 +36,12 @@ const SFX: Dictionary = {
 	"ui_click": {"path": "res://assets/audio/sfx/ui_click.wav", "volume_db": -15.0, "pitch_jitter": 0.0},
 }
 
-const MUSIC: Dictionary = {
-	"menu": {"path": "res://assets/audio/music/mission_theme.mp3", "volume_db": -11.0},
-	"game": {"path": "res://assets/audio/music/mission_theme.mp3", "volume_db": -13.0},
-}
+const MUSIC_PLAYLIST: Array[String] = [
+	"res://assets/audio/music/mission_theme.mp3",
+	"res://assets/audio/music/track_01.mp3",
+	"res://assets/audio/music/track_02.mp3",
+]
+const MUSIC_VOLUME_DB := -12.0
 
 
 static func load_volume() -> float:

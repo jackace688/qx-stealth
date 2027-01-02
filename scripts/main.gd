@@ -1,6 +1,6 @@
 extends Node3D
 
-## 0.5 主菜单：左右分栏版。左侧标题与场景插图，右侧关卡/设置面板。
+## 0.5 主菜单：场景插图半透明叠加在标题背后，右侧为关卡/设置面板。
 ## 关卡数据在 config/level_config.gd，新增文字后需重跑 tools/subset_font.py。
 
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
@@ -19,7 +19,8 @@ const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 @onready var title_label: Label = $UI/Root/Margin/Content/LeftPanel/Title
 @onready var subtitle_label: Label = $UI/Root/Margin/Content/LeftPanel/Subtitle
 @onready var tagline_label: Label = $UI/Root/Margin/Content/LeftPanel/Tagline
-@onready var hero_frame: PanelContainer = $UI/Root/Margin/Content/LeftPanel/HeroFrame
+@onready var hero_backdrop: TextureRect = $UI/HeroBackdrop
+@onready var hero_veil: ColorRect = $UI/HeroVeil
 @onready var right_panel: PanelContainer = $UI/Root/Margin/Content/RightPanel
 @onready var header_label: Label = $UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox/HeaderLabel
 @onready var levels_label: Label = $UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox/LevelsLabel
@@ -31,13 +32,12 @@ var _level_buttons: Array[Button] = []
 var _random_button: Button
 var _volume_button: Button
 var _yard_scene: PackedScene
-var _yard_preload_requested := false
 
 
 func _ready() -> void:
 	InputSetup.ensure_actions()
 	_quality = QualityConfig.load_quality()
-	AudioManager.play_music("menu")
+	AudioManager.ensure_music_playlist_started()
 	start_button.pressed.connect(_on_start_pressed)
 	quality_button.pressed.connect(_on_quality_pressed)
 	_apply_styles()
@@ -52,28 +52,16 @@ func _ready() -> void:
 	_prepare_game_resources()
 
 
-## 菜单显示后后台预热：音效播放池 + 训练场场景（Web 无多线程时按帧分片加载），
-## 玩家点击开始/随机地图时直接复用已加载资源，减少进入对局瞬间的卡顿。
+## 菜单显示后预热：音效播放池 + 训练场场景资源（脚本、贴图、模型、音频在此刻解析并缓存）。
+## 注意：这里不能用 load_threaded_request——GDScript 的 preload 在后台线程解析时会在
+## 无界面/Compatibility 环境里失败（贴图与 GLB 都被报“无法 preload”），因此改为菜单首帧后
+## 在主线程同步加载一次；这样进入对局时只需实例化，不再重新解析大资源。
 func _prepare_game_resources() -> void:
 	await get_tree().process_frame
 	if AudioManager.has_method("warmup_sfx"):
 		AudioManager.call("warmup_sfx")
-	if _yard_scene == null and not _yard_preload_requested:
-		var request_error := ResourceLoader.load_threaded_request(TRAINING_YARD_SCENE)
-		_yard_preload_requested = request_error == OK
-
-
-func _process(_delta: float) -> void:
-	if not _yard_preload_requested or _yard_scene != null:
-		return
-	var preload_status := ResourceLoader.load_threaded_get_status(TRAINING_YARD_SCENE)
-	if preload_status == ResourceLoader.THREAD_LOAD_LOADED:
-		var loaded: Resource = ResourceLoader.load_threaded_get(TRAINING_YARD_SCENE)
-		if loaded is PackedScene:
-			_yard_scene = loaded as PackedScene
-		_yard_preload_requested = false
-	elif preload_status == ResourceLoader.THREAD_LOAD_FAILED or preload_status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		_yard_preload_requested = false
+	if _yard_scene == null:
+		_yard_scene = load(TRAINING_YARD_SCENE) as PackedScene
 
 
 func _change_to_training_yard() -> void:
@@ -100,18 +88,6 @@ func _apply_styles() -> void:
 	settings_label.add_theme_color_override("font_color", muted)
 	status_label.add_theme_color_override("font_color", muted)
 
-	hero_frame.add_theme_stylebox_override(
-		"panel",
-		_panel_style(
-			Color(0.03, 0.06, 0.095, 0.55),
-			Color(0.38, 0.58, 0.72, 0.26),
-			1,
-			18,
-			0.0,
-			0.0,
-			false
-		)
-	)
 	right_panel.add_theme_stylebox_override(
 		"panel",
 		_panel_style(
@@ -380,6 +356,13 @@ func _apply_menu_background() -> void:
 	var high_quality: bool = _quality == QualityConfig.QUALITY_HIGH
 	material.set_shader_parameter("animate", 1.0 if high_quality else 0.0)
 	material.set_shader_parameter("intensity", 1.0 if high_quality else 0.75)
+	if hero_backdrop != null:
+		hero_backdrop.modulate = Color(1.0, 1.0, 1.0, 0.84 if high_quality else 0.68)
+	if hero_veil != null:
+		var veil_material := hero_veil.material as ShaderMaterial
+		if veil_material != null:
+			veil_material.set_shader_parameter("left_alpha", 0.42 if high_quality else 0.56)
+			veil_material.set_shader_parameter("right_alpha", 0.05 if high_quality else 0.14)
 
 
 func _web_show_loading(title: String, subtitle: String, tip: String) -> void:

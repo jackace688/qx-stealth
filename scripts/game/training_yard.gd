@@ -175,7 +175,7 @@ func _ready() -> void:
 	_last_wanted_level = AlertManager.get_wanted_level()
 	if _extraction != null and _extraction.has_method("set_locked"):
 		_extraction.call("set_locked", AlertManager.is_extraction_locked())
-	AudioManager.play_music("game")
+	AudioManager.ensure_music_playlist_started()
 	_update_objective_text()
 	apply_quality(_quality, false)
 	_apply_cmdline_options()
@@ -717,7 +717,6 @@ func _trigger_failure() -> void:
 	for enemy in _enemies:
 		if enemy != null and is_instance_valid(enemy):
 			enemy.set_physics_process(false)
-	AudioManager.stop_music()
 	AudioManager.play_sfx("defeat")
 	hud.show_failure()
 
@@ -749,7 +748,6 @@ func _on_victory() -> void:
 		var next_button = hud.call("get_next_level_button")
 		if next_button != null:
 			next_button.text = "换一张地图" if generated else "下一关"
-	AudioManager.stop_music()
 	AudioManager.play_sfx("victory")
 	hud.show_victory()
 

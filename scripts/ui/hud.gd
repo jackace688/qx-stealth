@@ -998,7 +998,7 @@ func _build_ui() -> void:
 	_capture_bar.add_theme_stylebox_override("fill", _capture_bar_style(true))
 	capture_box.add_child(_capture_bar)
 	_root.add_child(_capture_panel)
-	_place(_capture_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 126.0, 460.0, 96.0))
+	_place(_capture_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 136.0, 460.0, 96.0))
 	_capture_panel.visible = false
 
 	# 顶部居中：通缉星级与消星倒计时
@@ -1049,7 +1049,7 @@ func _build_ui() -> void:
 	_stamina_bar.add_theme_stylebox_override("fill", _stamina_bar_style(true))
 	stamina_box.add_child(_stamina_bar)
 	_root.add_child(_stamina_panel)
-	_place(_stamina_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-170.0, 76.0, 340.0, 40.0))
+	_place(_stamina_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-170.0, 86.0, 340.0, 40.0))
 
 	# 事件提示（拾取武器/被地雷炸晕等）
 	_message_label = _make_label("", 22, Color(0.92, 0.98, 0.78, 1.0))
@@ -1058,7 +1058,7 @@ func _build_ui() -> void:
 	_message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_message_label.add_theme_stylebox_override("normal", _hint_style())
 	_root.add_child(_message_label)
-	_place(_message_label, 0.5, 0.0, 0.5, 0.0, Rect2(-340.0, 126.0, 680.0, 44.0))
+	_place(_message_label, 0.5, 0.0, 0.5, 0.0, Rect2(-340.0, 136.0, 680.0, 44.0))
 	_message_label.visible = false
 
 	# 物资柜搜索进度
@@ -1086,7 +1086,7 @@ func _build_ui() -> void:
 	_search_bar.add_theme_stylebox_override("fill", _stamina_bar_style(true))
 	search_box.add_child(_search_bar)
 	_root.add_child(_search_panel)
-	_place(_search_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-170.0, 172.0, 340.0, 40.0))
+	_place(_search_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-170.0, 182.0, 340.0, 40.0))
 	_search_panel.visible = false
 
 	# 桌面键位提示
@@ -1299,17 +1299,17 @@ func _build_inventory_panel() -> void:
 	_inventory_panel.add_theme_stylebox_override("panel", _panel_style())
 	var inventory_box := VBoxContainer.new()
 	inventory_box.name = "InventoryBox"
-	inventory_box.add_theme_constant_override("separation", 4)
+	inventory_box.add_theme_constant_override("separation", 6)
 	inventory_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_inventory_panel.add_child(inventory_box)
-	var title := _make_label("背包", 18, COLOR_MUTED)
+	var title := _make_label("背包", 20, COLOR_MUTED)
 	title.name = "InventoryTitle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inventory_box.add_child(title)
 	_inventory_row = HBoxContainer.new()
 	_inventory_row.name = "InventoryRow"
-	_inventory_row.add_theme_constant_override("separation", 6)
+	_inventory_row.add_theme_constant_override("separation", 8)
 	_inventory_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inventory_box.add_child(_inventory_row)
 	_inventory_slot_views.clear()
@@ -1317,7 +1317,7 @@ func _build_inventory_panel() -> void:
 		var button := Button.new()
 		button.name = "InventorySlot_%d" % i
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(54.0, 54.0)
+		button.custom_minimum_size = Vector2(64.0, 64.0)
 		button.mouse_filter = Control.MOUSE_FILTER_STOP
 		button.tooltip_text = "空背包格"
 		button.add_theme_stylebox_override("normal", _inventory_slot_style(false))
@@ -1333,8 +1333,8 @@ func _build_inventory_panel() -> void:
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		icon.visible = false
 		button.add_child(icon)
-		_place(icon, 0.0, 0.0, 1.0, 1.0, Rect2(7.0, 7.0, -7.0, -7.0))
-		var count_label := _make_label("", 16, COLOR_TEXT)
+		_place(icon, 0.0, 0.0, 1.0, 1.0, Rect2(8.0, 8.0, -8.0, -8.0))
+		var count_label := _make_label("", 18, COLOR_TEXT)
 		count_label.name = "Count"
 		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
@@ -1342,21 +1342,18 @@ func _build_inventory_panel() -> void:
 		count_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.95))
 		count_label.add_theme_constant_override("outline_size", 4)
 		button.add_child(count_label)
-		_place(count_label, 1.0, 0.0, 1.0, 1.0, Rect2(-34.0, 0.0, -4.0, -2.0))
+		_place(count_label, 1.0, 0.0, 1.0, 1.0, Rect2(-38.0, 0.0, -4.0, -2.0))
 		_inventory_row.add_child(button)
 		_inventory_slot_views.append({"button": button, "icon": icon, "count": count_label})
 	_root.add_child(_inventory_panel)
 	_position_inventory_panel()
 
 
-## 背包固定在左下角：桌面端放在底部按键提示条上方；触屏端放在摇杆上方，避免重叠。
+## 背包固定在右上角，与中央通缉/体力区留出间距；F3 调试面板打开时会临时盖住它。
 func _position_inventory_panel() -> void:
 	if _inventory_panel == null:
 		return
-	if _touch_layer_shown:
-		_place(_inventory_panel, 0.0, 1.0, 0.0, 1.0, Rect2(24.0, -416.0, 330.0, 112.0))
-	else:
-		_place(_inventory_panel, 0.0, 1.0, 0.0, 1.0, Rect2(24.0, -208.0, 330.0, 112.0))
+	_place(_inventory_panel, 1.0, 0.0, 1.0, 0.0, Rect2(-408.0, 16.0, 388.0, 124.0))
 
 
 func _inventory_slot_style(pressed: bool, hover: bool = false, disabled: bool = false) -> StyleBoxFlat:

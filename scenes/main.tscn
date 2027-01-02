@@ -1,15 +1,21 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="FontFile" path="res://assets/fonts/NotoSansSC-Subset.otf" id="2_font"]
 [ext_resource type="Shader" path="res://assets/materials/menu_background.gdshader" id="3_menu_bg"]
 [ext_resource type="Texture2D" path="res://assets/ui/menu_hero.png" id="4_hero"]
+[ext_resource type="Shader" path="res://assets/materials/menu_hero_veil.gdshader" id="5_hero_veil"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_menu_bg"]
 shader = ExtResource("3_menu_bg")
 shader_parameter/speed = 0.28
 shader_parameter/animate = 1.0
 shader_parameter/intensity = 1.0
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_hero_veil"]
+shader = ExtResource("5_hero_veil")
+shader_parameter/left_alpha = 0.52
+shader_parameter/right_alpha = 0.12
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -18,6 +24,27 @@ script = ExtResource("1_main")
 
 [node name="MenuBackground" type="ColorRect" parent="UI"]
 material = SubResource("ShaderMaterial_menu_bg")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="HeroBackdrop" type="TextureRect" parent="UI"]
+modulate = Color(1, 1, 1, 0.78)
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("4_hero")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="HeroVeil" type="ColorRect" parent="UI"]
+material = SubResource("ShaderMaterial_hero_veil")
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -83,21 +110,6 @@ theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 18
 text = "避开守卫视线，取得目标，安全撤离"
 autowrap_mode = 2
-
-[node name="HeroFrame" type="PanelContainer" parent="UI/Root/Margin/Content/LeftPanel"]
-custom_minimum_size = Vector2(0, 300)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-clip_contents = false
-
-[node name="HeroArt" type="TextureRect" parent="UI/Root/Margin/Content/LeftPanel/HeroFrame"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-expand_mode = 1
-stretch_mode = 6
-texture = ExtResource("4_hero")
 
 [node name="RightPanel" type="PanelContainer" parent="UI/Root/Margin/Content"]
 custom_minimum_size = Vector2(450, 0)
