@@ -17,7 +17,10 @@ const LANDMINE_FLASH_COLOR := Color(1.0, 0.62, 0.25, 1.0)
 ## 手工三关追加的地雷与武器拾取点（坐标需避开墙、箱子、桶、柜子、石子和灯柱）。
 const MANUAL_LEVEL_EXTRAS := {
 	0: {
-		"landmines": [Vector3(5.0, 0.0, -1.9), Vector3(-2.5, 0.0, 1.8), Vector3(7.8, 0.0, 2.6)],
+		"landmines": [
+			Vector3(5.0, 0.0, -1.9), Vector3(-2.5, 0.0, 1.8), Vector3(7.8, 0.0, 2.6),
+			Vector3(-8.6, 0.0, 0.2), Vector3(0.4, 0.0, 4.2), Vector3(-1.6, 0.0, -6.7),
+		],
 		"weapon_pickups": [
 			{"kind": "pistol", "position": Vector3(4.6, 0.0, 1.6)},
 			{"kind": "ammo", "position": Vector3(-3.6, 0.0, 5.6)},
@@ -25,7 +28,10 @@ const MANUAL_LEVEL_EXTRAS := {
 		],
 	},
 	1: {
-		"landmines": [Vector3(-2.8, 0.0, 3.6), Vector3(8.2, 0.0, -4.2), Vector3(-6.4, 0.0, -4.8)],
+		"landmines": [
+			Vector3(-2.8, 0.0, 3.6), Vector3(8.2, 0.0, -4.2), Vector3(-6.4, 0.0, -4.8),
+			Vector3(-8.2, 0.0, 4.4), Vector3(4.2, 0.0, -5.2), Vector3(0.8, 0.0, 4.4),
+		],
 		"weapon_pickups": [
 			{"kind": "pistol", "position": Vector3(2.8, 0.0, 2.9)},
 			{"kind": "ammo", "position": Vector3(-6.6, 0.0, -0.2)},
@@ -33,7 +39,10 @@ const MANUAL_LEVEL_EXTRAS := {
 		],
 	},
 	2: {
-		"landmines": [Vector3(3.0, 0.0, 5.8), Vector3(-3.0, 0.0, -2.0), Vector3(7.8, 0.0, -5.0)],
+		"landmines": [
+			Vector3(3.0, 0.0, 5.8), Vector3(-3.0, 0.0, -2.0), Vector3(7.8, 0.0, -5.0),
+			Vector3(-7.6, 0.0, 0.0), Vector3(0.0, 0.0, 2.8), Vector3(9.0, 0.0, -3.6),
+		],
 		"weapon_pickups": [
 			{"kind": "pistol", "position": Vector3(-8.4, 0.0, 5.5)},
 			{"kind": "ammo", "position": Vector3(2.6, 0.0, 1.8)},

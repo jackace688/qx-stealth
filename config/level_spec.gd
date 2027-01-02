@@ -16,10 +16,14 @@ const GENERATION_ATTEMPTS := 60
 const FALLBACK_SEED := 20270101
 const FIXED_SEED := -1  # -1 = 每次随机；设为非负整数则强制使用该种子
 
-## 敌人数：基础 3–4 名，事件“加强巡逻”可加到最多 5 名。
-const MIN_ENEMIES := 3
-const BASE_MAX_ENEMIES := 4
-const MAX_ENEMIES := 5
+## 敌人数：基础 4–5 名，事件“加强巡逻”可再加 1 名，最多 6 名。
+const MIN_ENEMIES := 4
+const BASE_MAX_ENEMIES := 5
+const MAX_ENEMIES := 6
+## 巡逻路线偏向关键路径（出生点→目标→撤离点）：前 N 名敌人必定巡到关键路径格，
+## 其余敌人按概率加入；数值越大，巡逻越常经过关键路线。
+const KEY_ROUTE_PATROL_FORCED_COUNT := 1
+const KEY_ROUTE_PATROL_CHANCE := 0.65
 
 ## 边界墙与室内隔墙尺寸：随机地图统一高度/厚度，避免相接处出现错台。
 ## 高度与 level_config.WALL_HEIGHT=2.6 保持一致。
@@ -46,8 +50,10 @@ const COVER_FILL_CHANCE := 0.45
 const EXTRA_STONES_PER_EVENT_DEFAULT := 2
 
 ## 0.4：随机地图里的危险物与武器补给数量。
-const LANDMINE_COUNT_MIN := 3
-const LANDMINE_COUNT_MAX := 5
+## 地雷提高到 8–12 颗，并优先布置在通往目标/撤离点的关键路径上。
+const LANDMINE_COUNT_MIN := 8
+const LANDMINE_COUNT_MAX := 12
+const LANDMINE_KEY_ROUTE_CHANCE := 0.70
 const PISTOL_PICKUP_COUNT := 1
 const AMMO_PICKUP_COUNT_MIN := 1
 const AMMO_PICKUP_COUNT_MAX := 2

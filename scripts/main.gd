@@ -13,6 +13,7 @@ const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 @onready var quality_button: Button = $UI/Root/Center/VBox/QualityButton
 @onready var status_label: Label = $UI/Root/Center/VBox/StatusLabel
 @onready var vbox: VBoxContainer = $UI/Root/Center/VBox
+@onready var menu_background: ColorRect = $UI/MenuBackground
 
 var _starting := false
 var _quality := QualityConfig.QUALITY_HIGH
@@ -26,6 +27,7 @@ func _ready() -> void:
 	quality_button.pressed.connect(_on_quality_pressed)
 	_build_level_buttons()
 	_refresh_quality_button()
+	_apply_menu_background()
 	status_label.text = "阶段 0.4：道具武器 · 地雷 · 体力与随机大地图"
 	start_button.grab_focus()
 
@@ -100,10 +102,23 @@ func _on_quality_pressed() -> void:
 	_quality = QualityConfig.toggle_quality(_quality)
 	QualityConfig.save_quality(_quality)
 	_refresh_quality_button()
+	_apply_menu_background()
 
 
 func _refresh_quality_button() -> void:
 	quality_button.text = QualityConfig.get_quality_label(_quality)
+
+
+## 主菜单动态背景：高画质流动，低画质静止并压低强度，避免额外耗电。
+func _apply_menu_background() -> void:
+	if menu_background == null:
+		return
+	var material := menu_background.material as ShaderMaterial
+	if material == null:
+		return
+	var high_quality: bool = _quality == QualityConfig.QUALITY_HIGH
+	material.set_shader_parameter("animate", 1.0 if high_quality else 0.0)
+	material.set_shader_parameter("intensity", 1.0 if high_quality else 0.75)
 
 
 func get_quality() -> String:

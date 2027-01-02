@@ -1,6 +1,6 @@
 extends RefCounted
 ## 0.2R 随机大地图生成器：
-## 1) 按 config/level_spec.gd 的房间模板在 16×12 网格上拼装房间，形状含矩形/L/T/U/缺角/长厅；
+## 1) 按 config/level_spec.gd 的房间模板在 20×16 网格上拼装房间，形状含矩形/L/T/U/缺角/长厅；
 ## 2) 用 BFS 连廊与门洞把新房间接入已有区域，保证每个房间连通；
 ## 3) 按“同一归属或门洞”关系合并外墙、内墙与门洞，地面按房间/走廊合并矩形并分色；
 ## 4) 按房间图距离选择出生点、目标房、撤离房，生成可通行校验后的敌人巡逻路线；
@@ -91,6 +91,23 @@ static func _try_generate(seed: int) -> Dictionary:
 	for door_cell_v in door_cells:
 		var door_cell: Vector2i = door_cell_v
 		protected[door_cell] = true
+	## 关键路径格子（出生点→目标→撤离点，去重）：巡逻与地雷都参考这份列表。
+	var key_route_cells: Array[Vector2i] = []
+	var key_route_seen: Dictionary = {}
+	for c in path_to_target:
+		if not key_route_seen.has(c):
+			key_route_seen[c] = true
+			key_route_cells.append(c)
+	for c in path_to_extraction:
+		if not key_route_seen.has(c):
+			key_route_seen[c] = true
+			key_route_cells.append(c)
+	## 地雷禁放格：出生点/目标/撤离点以及之后放置的掩体、柜子、灯柱、石子。
+	## 注意：敌人巡逻/起始格不在地雷禁放格中——地雷只会被玩家或石子触发，不会因敌人路过而爆炸。
+	var mine_blocked_cells: Dictionary = {}
+	mine_blocked_cells[spawn_cell] = true
+	mine_blocked_cells[target_cell] = true
+	mine_blocked_cells[extraction_cell] = true
 
 	# ---------- 随机事件 ----------
 	var event_state: Dictionary = _pick_events(rng)
@@ -118,10 +135,15 @@ static func _try_generate(seed: int) -> Dictionary:
 		var patrol_start_cell: Vector2i = _choose_room_cell(rooms[start_room], used_start_cells)
 		used_start_cells[patrol_start_cell] = true
 		var start_room_distances: Array = _distances_between_rooms(rooms, start_room, floor_owner, door_edges)
-		var patrol_target_room: int = _pick_farthest_room(start_room_distances, [start_room], rng)
-		if patrol_target_room < 0:
-			return {}
-		var patrol_end_cell: Vector2i = _center_cell(rooms[patrol_target_room])
+		var patrol_end_cell: Vector2i = Vector2i(-1, -1)
+		var use_key_patrol: bool = enemy_index < Spec.KEY_ROUTE_PATROL_FORCED_COUNT or rng.randf() < Spec.KEY_ROUTE_PATROL_CHANCE
+		if use_key_patrol:
+			patrol_end_cell = _pick_key_route_cell(key_route_cells, patrol_start_cell, spawn_cell, rng)
+		if patrol_end_cell.x < 0:
+			var patrol_target_room: int = _pick_farthest_room(start_room_distances, [start_room], rng)
+			if patrol_target_room < 0:
+				return {}
+			patrol_end_cell = _center_cell(rooms[patrol_target_room])
 		if patrol_start_cell == patrol_end_cell:
 			return {}
 		var route_path: Array[Vector2i] = _find_path(patrol_start_cell, patrol_end_cell, floor_owner, door_edges)
@@ -205,6 +227,7 @@ static func _try_generate(seed: int) -> Dictionary:
 		if idx == 0 or rng.randf() < Spec.COVER_FILL_CHANCE:
 			if _place_cover_pattern(cell, rng, props, barrels):
 				protected[cell] = true
+				mine_blocked_cells[cell] = true
 				cover_placed += 1
 
 	# ---------- 躲藏柜 ----------
@@ -221,6 +244,7 @@ static func _try_generate(seed: int) -> Dictionary:
 		var exit_offset := Vector3(float(direction.x) * Spec.CABINET_EXIT_OFFSET, 0.0, float(direction.y) * Spec.CABINET_EXIT_OFFSET)
 		cabinets.append({"position": _cell_center_world(cell, 0.0), "exit_offset": exit_offset})
 		protected[cell] = true
+		mine_blocked_cells[cell] = true
 
 	# ---------- 灯柱（房间与走廊剩余格）----------
 	var lamps: Array = []
@@ -243,6 +267,7 @@ static func _try_generate(seed: int) -> Dictionary:
 			"range": rng.randf_range(Spec.LAMP_RANGE_MIN, Spec.LAMP_RANGE_MAX),
 		})
 		protected[cell] = true
+		mine_blocked_cells[cell] = true
 
 	# ---------- 石子物资点 ----------
 	var stones: Array = []
@@ -263,17 +288,40 @@ static func _try_generate(seed: int) -> Dictionary:
 			"amount": amount,
 		})
 		protected[cell] = true
+		mine_blocked_cells[cell] = true
 
 	# ---------- 0.4 地雷、消音手枪与弹药补给 ----------
+	## 优先把地雷放在关键路径上；避开出生点/目标/撤离点以及掩体/柜子/灯柱/石子格。
+	## 门洞格同样可以放雷，用于保证小地图也能达到 8–12 颗的难度目标。
+	## 地雷只会被玩家或石子触发，敌人巡逻/起始格可以埋伏（爆炸范围会波及附近敌人）。
+	var key_mine_candidates: Array[Vector2i] = []
+	for c in key_route_cells:
+		if mine_blocked_cells.has(c):
+			continue
+		key_mine_candidates.append(c)
+	_shuffle_cells(key_mine_candidates, rng)
 	var remaining_cells: Array[Vector2i] = []
 	for c in all_floor_cells:
-		if not protected.has(c):
-			remaining_cells.append(c)
+		if mine_blocked_cells.has(c) or key_route_seen.has(c):
+			continue
+		remaining_cells.append(c)
 	_shuffle_cells(remaining_cells, rng)
 	var landmines: Array = []
-	var landmine_count: int = mini(rng.randi_range(Spec.LANDMINE_COUNT_MIN, Spec.LANDMINE_COUNT_MAX), remaining_cells.size())
+	## 为手枪/弹药至少预留一些普通地面格，避免地雷把剩余格子全部占完。
+	var weapon_reserve: int = Spec.PISTOL_PICKUP_COUNT + Spec.AMMO_PICKUP_COUNT_MAX
+	var mine_pool_size: int = key_mine_candidates.size() + maxi(remaining_cells.size() - weapon_reserve, 0)
+	var landmine_count: int = mini(rng.randi_range(Spec.LANDMINE_COUNT_MIN, Spec.LANDMINE_COUNT_MAX), mine_pool_size)
 	for i in range(landmine_count):
-		var mine_cell: Vector2i = remaining_cells.pop_back()
+		var mine_cell: Vector2i = Vector2i(-1, -1)
+		var use_key_mine: bool = not key_mine_candidates.is_empty() and (rng.randf() < Spec.LANDMINE_KEY_ROUTE_CHANCE or remaining_cells.size() <= weapon_reserve)
+		if use_key_mine:
+			mine_cell = key_mine_candidates.pop_back()
+		elif remaining_cells.size() > weapon_reserve:
+			mine_cell = remaining_cells.pop_back()
+		elif not key_mine_candidates.is_empty():
+			mine_cell = key_mine_candidates.pop_back()
+		else:
+			break
 		var mine_center: Vector3 = _cell_center_world(mine_cell, 0.0)
 		landmines.append({
 			"position": Vector3(
@@ -944,6 +992,17 @@ static func _pick_farthest_room(distances: Array, excluded: Array, rng: RandomNu
 			candidates.append(i)
 	if candidates.is_empty():
 		return -1
+	return candidates[rng.randi_range(0, candidates.size() - 1)]
+
+
+static func _pick_key_route_cell(key_route_cells: Array[Vector2i], start_cell: Vector2i, spawn_cell: Vector2i, rng: RandomNumberGenerator) -> Vector2i:
+	var candidates: Array[Vector2i] = []
+	for cell in key_route_cells:
+		if cell == start_cell or cell == spawn_cell:
+			continue
+		candidates.append(cell)
+	if candidates.is_empty():
+		return Vector2i(-1, -1)
 	return candidates[rng.randi_range(0, candidates.size() - 1)]
 
 
