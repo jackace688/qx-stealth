@@ -25,7 +25,7 @@
   - `scripts/ui/hud.gd`：新增 3 颗心形图标（`assets/ui/heart_full/half/empty.png`，由 `tools/generate_ui_icons.py` 生成）+ 生命/药包状态行 + 触摸“小药/大药”按钮；新增物资柜搜索面板（搜索物资柜… XX%）；新增 `small_medkit_requested`/`large_medkit_requested` 信号与 `is_interact_held` 兼容；触摸按钮 `keep_pressed_outside=true`、网格扩为 3 行。
   - 手机触摸断触修复：`scripts/ui/virtual_joystick.gd` 扩大左侧捕获区（左下半屏）、支持触摸取消与窗口失焦复位；`export/web_shell.html` 禁止手势缩放/双击缩放/多指 touchmove 默认行为，并按页面隐藏触发 blur。
   - 验证：重裁字体（872 字符 / 740 汉字 / 239,708 B）；`--headless --import` exit 0；主菜单与 `training_yard.tscn -- --seed=12345` 无界面启动 exit 0（仅旧有资源退出警告）；Web 导出成功（9 文件合计 37,614,643 B，`GODOT_THREADS_ENABLED=false`）。按用户要求未做自动试玩/浏览器实测，本轮只做必要导入/启动/导出检查。
-  - 待补：记录最终提交哈希与 Actions run；按用户要求部署后请其在电脑/手机试玩验证生命、物资柜、药包、断触与推车新操作（本轮伤害来源仅地雷+被抓，电击/手枪/敌人伤害暂不加）。
+  - 部署：提交 `c01f427`「0.5: 生命与物资系统、触摸断触修复和推车粘手操作」已推送 main，Actions run `53260697308` build + deploy 成功；线上地址 https://ikun-god.ccwu.cc/ 。按用户要求未做自动试玩/浏览器实测，请用户在电脑/手机试玩验证生命、物资柜、药包、触摸与推车新操作（本轮伤害来源仅地雷+被抓，电击/手枪/敌人伤害暂不加）。
 
 ### 2027-01-02 0.5 互动道具手推车（用户 m05538 确认规则：“按住 E 推、松手滑停 眩晕 5 秒 不挡住敌人视线”）
 
