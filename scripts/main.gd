@@ -1,6 +1,6 @@
 extends Node3D
 
-## 0.3 主菜单：三个手工关卡入口 + 随机大地图 + 开始（继续当前关）+ 画质切换。
+## 0.4 主菜单：三个手工关卡入口 + 随机大地图（更大地图/更多敌人/地雷/武器）+ 开始（继续当前关）+ 画质切换。
 ## 关卡数据在 config/level_config.gd，新增文字后需重跑 tools/subset_font.py。
 
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
@@ -26,7 +26,7 @@ func _ready() -> void:
 	quality_button.pressed.connect(_on_quality_pressed)
 	_build_level_buttons()
 	_refresh_quality_button()
-	status_label.text = "阶段 0.3：通缉星级 · 搜索与消星 · 躲藏加速"
+	status_label.text = "阶段 0.4：道具武器 · 地雷 · 体力与随机大地图"
 	start_button.grab_focus()
 
 

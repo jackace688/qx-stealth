@@ -166,6 +166,28 @@ func _escalate_wanted() -> void:
 	_set_wanted_level(_wanted_level + 1)
 
 
+## 0.4：外部事件（地雷、消音手枪等）直接加星，并把最后目击位置设为事件位置。
+## 加星后若没有敌人看到玩家，普通消退倒计时仍按 0.3 规则进行。
+func add_wanted_stars(amount: int, event_position: Vector3) -> void:
+	if amount <= 0:
+		return
+	_shared_last_seen = Vector3(event_position.x, 0.0, event_position.z)
+	_has_shared_last_seen = true
+	_pursuit_timer = 0.0
+	_escalation_armed = true
+	var was_countdown := _countdown_active
+	_countdown_active = false
+	if was_countdown:
+		wanted_countdown_changed.emit(false)
+	var target_level: int = mini(_wanted_level + amount, WantedCfg.MAX_STARS)
+	if target_level == _wanted_level:
+		_countdown_remaining = get_countdown_seconds_for(_wanted_level)
+		if _wanted_level >= 2:
+			_broadcast_shared_search()
+	else:
+		_set_wanted_level(target_level)
+
+
 func _set_wanted_level(level: int) -> void:
 	var clamped: int = clampi(level, 0, WantedCfg.MAX_STARS)
 	if clamped == _wanted_level:

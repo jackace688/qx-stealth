@@ -9,6 +9,8 @@ signal menu_requested
 signal interact_requested
 signal throw_requested
 signal next_level_requested
+signal taser_requested
+signal pistol_requested
 
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 const JOYSTICK_SCRIPT := preload("res://scripts/ui/virtual_joystick.gd")
@@ -37,6 +39,13 @@ var _crouch_button: Button
 var _sprint_button: Button
 var _interact_button: Button
 var _throw_button: Button
+var _taser_button: Button
+var _pistol_button: Button
+var _stamina_panel: PanelContainer
+var _stamina_bar: ProgressBar
+var _stamina_label: Label
+var _message_label: Label
+var _message_timer := 0.0
 var _debug_panel: PanelContainer
 var _debug_label: Label
 var _capture_panel: PanelContainer
@@ -107,6 +116,8 @@ func _process(delta: float) -> void:
 	_update_capture_ui()
 	_update_wanted_ui(ui_delta)
 	_update_touch_buttons()
+	_update_stamina_ui()
+	_update_message_ui(ui_delta)
 
 
 ## 由关卡根节点在场景就绪后调用。
@@ -178,6 +189,56 @@ func get_interact_button() -> Button:
 
 func get_throw_button() -> Button:
 	return _throw_button
+
+
+func get_taser_button() -> Button:
+	return _taser_button
+
+
+func get_pistol_button() -> Button:
+	return _pistol_button
+
+
+func get_stamina_bar() -> ProgressBar:
+	return _stamina_bar
+
+
+func get_stamina_label() -> Label:
+	return _stamina_label
+
+
+func get_message_text() -> String:
+	return _message_label.text if _message_label != null else ""
+
+
+func set_message(text: String, duration: float = 2.8) -> void:
+	_message_timer = duration
+	if _message_label != null:
+		_message_label.text = text
+		_message_label.visible = text != ""
+
+
+func _update_message_ui(delta: float) -> void:
+	if _message_label == null or not _message_label.visible:
+		return
+	_message_timer -= delta
+	if _message_timer <= 0.0:
+		_message_timer = 0.0
+		_message_label.visible = false
+
+
+func _update_stamina_ui() -> void:
+	if _stamina_bar == null or _player == null or not is_instance_valid(_player):
+		return
+	var ratio := 1.0
+	if _player.has_method("get_stamina_ratio"):
+		ratio = float(_player.call("get_stamina_ratio"))
+	var bar_value := clampf(ratio * 100.0, 0.0, 100.0)
+	if not is_equal_approx(_stamina_bar.value, bar_value):
+		_stamina_bar.value = bar_value
+	var label_text := "体力 %d%%" % int(round(bar_value))
+	if _stamina_label != null and _stamina_label.text != label_text:
+		_stamina_label.text = label_text
 
 
 func get_capture_bar() -> ProgressBar:
@@ -386,24 +447,43 @@ func _update_touch_buttons() -> void:
 	var hidden := false
 	if _player.has_method("is_hidden"):
 		hidden = bool(_player.call("is_hidden"))
+	var stunned := _player.is_stunned()
 	if _throw_button != null:
 		var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
 		var throw_text := "扔石子 %d" % stones
 		if _throw_button.text != throw_text:
 			_throw_button.text = throw_text
-		var throw_disabled := hidden or stones <= 0
+		var throw_disabled := hidden or stunned or stones <= 0
 		if _throw_button.disabled != throw_disabled:
 			_throw_button.disabled = throw_disabled
 	if _interact_button != null:
 		var interact_text := "离开" if hidden else "互动"
 		if _interact_button.text != interact_text:
 			_interact_button.text = interact_text
+		if _interact_button.disabled != stunned:
+			_interact_button.disabled = stunned
 	if _crouch_button != null:
-		if _crouch_button.disabled != hidden:
-			_crouch_button.disabled = hidden
+		var crouch_disabled := hidden or stunned
+		if _crouch_button.disabled != crouch_disabled:
+			_crouch_button.disabled = crouch_disabled
 	if _sprint_button != null:
-		if _sprint_button.disabled != hidden:
-			_sprint_button.disabled = hidden
+		var sprint_disabled := hidden or stunned
+		if _sprint_button.disabled != sprint_disabled:
+			_sprint_button.disabled = sprint_disabled
+	if _taser_button != null:
+		var taser_text := "电击 %d" % _player.get_taser_charges()
+		if _taser_button.text != taser_text:
+			_taser_button.text = taser_text
+		var taser_disabled := hidden or stunned or _player.get_taser_charges() <= 0
+		if _taser_button.disabled != taser_disabled:
+			_taser_button.disabled = taser_disabled
+	if _pistol_button != null:
+		var pistol_text := "手枪 %d" % _player.get_pistol_ammo()
+		if _pistol_button.text != pistol_text:
+			_pistol_button.text = pistol_text
+		var pistol_disabled := hidden or stunned or not _player.has_pistol or _player.get_pistol_ammo() <= 0
+		if _pistol_button.disabled != pistol_disabled:
+			_pistol_button.disabled = pistol_disabled
 
 
 func _auto_touch_enabled() -> bool:
@@ -441,11 +521,20 @@ func _update_status_text() -> void:
 	var hidden := bool(_player.call("is_hidden")) if _player.has_method("is_hidden") else false
 	var mode_name: String = "躲藏中" if hidden else _player.get_move_mode_name()
 	var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
-	var new_text: String = "%s\n移动模式：%s    动作：%s    石子：%d\n噪音：%s\n敌人：%s\n目标：%s" % [
+	var stamina := int(round(float(_player.call("get_stamina_ratio")) * 100.0)) if _player.has_method("get_stamina_ratio") else 100
+	var taser := int(_player.call("get_taser_charges")) if _player.has_method("get_taser_charges") else 0
+	var weapon_line := "电击器 %d" % taser
+	if _player.has_pistol:
+		weapon_line += "    消音手枪 %d 发" % _player.get_pistol_ammo()
+	else:
+		weapon_line += "    （未拾取手枪）"
+	var new_text: String = "%s\n移动模式：%s    动作：%s    石子：%d\n体力：%d%%    %s\n噪音：%s\n敌人：%s\n目标：%s" % [
 		_level_text,
 		mode_name,
 		_player.get_animation_state_name(),
 		stones,
+		stamina,
+		weapon_line,
 		_noise_text(_player.get_noise_radius()),
 		_enemy_status_text(),
 		_objective_text,
@@ -471,6 +560,13 @@ func _update_debug_text() -> void:
 	var speed := Vector2(_player.velocity.x, _player.velocity.z).length()
 	var text: String = "调试面板（F3 关闭）\n"
 	text += "状态：%s / %s\n" % [_player.get_move_mode_name(), _player.get_animation_state_name()]
+	if _player.has_method("get_stamina_ratio"):
+		var debug_weapon: String = "电击器 %d" % int(_player.call("get_taser_charges"))
+		if _player.has_pistol:
+			debug_weapon += "  手枪 %d 发" % _player.get_pistol_ammo()
+		if _player.has_method("is_stunned") and bool(_player.call("is_stunned")):
+			debug_weapon += "  [眩晕中]"
+		text += "体力：%d%%    %s\n" % [int(round(float(_player.call("get_stamina_ratio")) * 100.0)), debug_weapon]
 	if _player.has_method("is_hidden"):
 		var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
 		text += "躲藏：%s    石子：%d\n" % ["是" if bool(_player.call("is_hidden")) else "否", stones]
@@ -599,6 +695,14 @@ func _on_throw_pressed() -> void:
 	throw_requested.emit()
 
 
+func _on_taser_pressed() -> void:
+	taser_requested.emit()
+
+
+func _on_pistol_pressed() -> void:
+	pistol_requested.emit()
+
+
 func _on_next_level_pressed() -> void:
 	next_level_requested.emit()
 
@@ -617,7 +721,7 @@ func _build_ui() -> void:
 	top_bar.name = "TopBar"
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(top_bar)
-	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 205.0))
+	_place(top_bar, 0.0, 0.0, 1.0, 0.0, Rect2(24.0, 20.0, -48.0, 235.0))
 
 	_status_panel = PanelContainer.new()
 	_status_panel.name = "StatusPanel"
@@ -667,7 +771,7 @@ func _build_ui() -> void:
 	_capture_bar.add_theme_stylebox_override("fill", _capture_bar_style(true))
 	capture_box.add_child(_capture_bar)
 	_root.add_child(_capture_panel)
-	_place(_capture_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 80.0, 460.0, 96.0))
+	_place(_capture_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 126.0, 460.0, 96.0))
 	_capture_panel.visible = false
 
 	# 顶部居中：通缉星级与消星倒计时
@@ -693,9 +797,46 @@ func _build_ui() -> void:
 	_place(_wanted_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-160.0, 18.0, 320.0, 52.0))
 	_wanted_panel.visible = false
 
+	# 顶部居中：体力条
+	_stamina_panel = PanelContainer.new()
+	_stamina_panel.name = "StaminaPanel"
+	_stamina_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stamina_panel.add_theme_stylebox_override("panel", _panel_style())
+	var stamina_box := HBoxContainer.new()
+	stamina_box.name = "StaminaBox"
+	stamina_box.add_theme_constant_override("separation", 10)
+	_stamina_panel.add_child(stamina_box)
+	_stamina_label = _make_label("体力 100%", 20, COLOR_TEXT)
+	_stamina_label.name = "StaminaLabel"
+	stamina_box.add_child(_stamina_label)
+	_stamina_bar = ProgressBar.new()
+	_stamina_bar.name = "StaminaBar"
+	_stamina_bar.min_value = 0.0
+	_stamina_bar.max_value = 100.0
+	_stamina_bar.value = 100.0
+	_stamina_bar.show_percentage = false
+	_stamina_bar.custom_minimum_size = Vector2(180.0, 14.0)
+	_stamina_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stamina_bar.add_theme_stylebox_override("background", _stamina_bar_style(false))
+	_stamina_bar.add_theme_stylebox_override("fill", _stamina_bar_style(true))
+	stamina_box.add_child(_stamina_bar)
+	_root.add_child(_stamina_panel)
+	_place(_stamina_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-170.0, 76.0, 340.0, 40.0))
+
+	# 事件提示（拾取武器/被地雷炸晕等）
+	_message_label = _make_label("", 22, Color(0.92, 0.98, 0.78, 1.0))
+	_message_label.name = "MessageLabel"
+	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_message_label.add_theme_stylebox_override("normal", _hint_style())
+	_root.add_child(_message_label)
+	_place(_message_label, 0.5, 0.0, 0.5, 0.0, Rect2(-340.0, 126.0, 680.0, 44.0))
+	_message_label.visible = false
+
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏    Q 扔石子\nF8 画质    F3 调试    F9 触控    Esc 返回",
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    F8 画质    F3 调试    F9 触控    Esc 返回",
 		18, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -720,11 +861,11 @@ func _build_ui() -> void:
 
 	var button_box := GridContainer.new()
 	button_box.name = "ActionButtons"
-	button_box.columns = 2
-	button_box.add_theme_constant_override("h_separation", 14)
-	button_box.add_theme_constant_override("v_separation", 14)
+	button_box.columns = 3
+	button_box.add_theme_constant_override("h_separation", 12)
+	button_box.add_theme_constant_override("v_separation", 10)
 	_touch_layer.add_child(button_box)
-	_place(button_box, 1.0, 1.0, 1.0, 1.0, Rect2(-370.0, -216.0, 346.0, 190.0))
+	_place(button_box, 1.0, 1.0, 1.0, 1.0, Rect2(-466.0, -190.0, 438.0, 170.0))
 
 	_crouch_button = _make_touch_button("蹲下")
 	_crouch_button.name = "CrouchButton"
@@ -746,13 +887,23 @@ func _build_ui() -> void:
 	_throw_button.pressed.connect(_on_throw_pressed)
 	button_box.add_child(_throw_button)
 
-	var touch_hint := _make_label("摇杆移动 · 蹲/跑/互动/扔石子", 20, COLOR_MUTED)
+	_taser_button = _make_touch_command_button("电击 3")
+	_taser_button.name = "TaserButton"
+	_taser_button.pressed.connect(_on_taser_pressed)
+	button_box.add_child(_taser_button)
+
+	_pistol_button = _make_touch_command_button("手枪 0")
+	_pistol_button.name = "PistolButton"
+	_pistol_button.pressed.connect(_on_pistol_pressed)
+	button_box.add_child(_pistol_button)
+
+	var touch_hint := _make_label("摇杆移动 · 右侧按钮操作", 20, COLOR_MUTED)
 	touch_hint.name = "TouchHint"
 	touch_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	touch_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	touch_hint.add_theme_stylebox_override("normal", _hint_style())
 	_touch_layer.add_child(touch_hint)
-	_place(touch_hint, 0.5, 1.0, 0.5, 1.0, Rect2(-260.0, -76.0, 520.0, 40.0))
+	_place(touch_hint, 0.5, 1.0, 0.5, 1.0, Rect2(-200.0, -76.0, 330.0, 40.0))
 
 	# 失败界面（最上层）
 	_failure_overlay = Control.new()
@@ -920,11 +1071,11 @@ func _make_touch_button(text: String) -> Button:
 	button.text = text
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(166.0, 88.0)
+	button.custom_minimum_size = Vector2(138.0, 80.0)
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _font != null:
 		button.add_theme_font_override("font", _font)
-	button.add_theme_font_size_override("font_size", 26)
+	button.add_theme_font_size_override("font_size", 22)
 	button.add_theme_color_override("font_color", COLOR_TEXT)
 	button.add_theme_color_override("font_hover_color", COLOR_TEXT)
 	button.add_theme_color_override("font_pressed_color", COLOR_DARK_TEXT)
@@ -987,6 +1138,19 @@ func _capture_bar_style(filled: bool) -> StyleBoxFlat:
 		style.bg_color = Color(0.03, 0.06, 0.09, 0.92)
 		style.border_color = Color(0.43, 0.82, 0.92, 0.35)
 	style.set_corner_radius_all(9)
+	style.set_border_width_all(1)
+	return style
+
+
+func _stamina_bar_style(filled: bool) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	if filled:
+		style.bg_color = Color(0.42, 0.9, 0.72, 0.96)
+		style.border_color = Color(0.78, 1.0, 0.9, 0.95)
+	else:
+		style.bg_color = Color(0.03, 0.06, 0.09, 0.92)
+		style.border_color = Color(0.43, 0.82, 0.92, 0.35)
+	style.set_corner_radius_all(7)
 	style.set_border_width_all(1)
 	return style
 

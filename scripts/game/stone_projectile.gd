@@ -24,6 +24,7 @@ func launch(from: Vector3, to: Vector3) -> void:
 
 
 func _ready() -> void:
+	add_to_group("stone_projectile")
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.name = "StoneMesh"
 	var sphere := SphereMesh.new()
@@ -37,6 +38,10 @@ func _ready() -> void:
 	material.roughness = 0.9
 	mesh_instance.material_override = material
 	add_child(mesh_instance)
+
+
+func is_flying() -> bool:
+	return _fired
 
 
 func _process(delta: float) -> void:

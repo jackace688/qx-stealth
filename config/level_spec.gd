@@ -3,23 +3,23 @@ extends RefCounted
 ## 结构：地图由若干房间模板（不同形状）+ 自动连廊/门洞拼装；所有规则与权重集中在与此文件。
 ## 新增中文文字后必须重跑 tools/subset_font.py。
 
-## 地图网格：16×12 格 × 3m = 48m × 36m。
+## 0.4：地图网格扩大到 20×16 格 × 3m = 60m × 48m，房间更多、巡逻路线更长。
 const CELL_SIZE := 3.0
-const GRID_WIDTH := 16
-const GRID_HEIGHT := 12
+const GRID_WIDTH := 20
+const GRID_HEIGHT := 16
 
 ## 房间数量与生成重试。
-const MIN_ROOMS := 4
+const MIN_ROOMS := 6
 const MAX_ROOMS := 8
-const ROOM_PLACEMENT_ATTEMPTS := 90
-const GENERATION_ATTEMPTS := 40
+const ROOM_PLACEMENT_ATTEMPTS := 180
+const GENERATION_ATTEMPTS := 60
 const FALLBACK_SEED := 20270101
 const FIXED_SEED := -1  # -1 = 每次随机；设为非负整数则强制使用该种子
 
-## 敌人数：基础 2–3 名，事件“加强巡逻”可加到最多 4 名。
-const MIN_ENEMIES := 2
-const BASE_MAX_ENEMIES := 3
-const MAX_ENEMIES := 4
+## 敌人数：基础 3–4 名，事件“加强巡逻”可加到最多 5 名。
+const MIN_ENEMIES := 3
+const BASE_MAX_ENEMIES := 4
+const MAX_ENEMIES := 5
 
 ## 边界墙与室内隔墙尺寸：随机地图统一高度/厚度，避免相接处出现错台。
 ## 高度与 level_config.WALL_HEIGHT=2.6 保持一致。
@@ -30,20 +30,27 @@ const DOOR_FRAME_COLOR := Color(0.30, 0.34, 0.42, 1.0)
 const DOOR_LINTEL_HEIGHT := 2.35
 
 ## 各类可交互物件/随机点数量。
-const CABINET_COUNT_MIN := 2
-const CABINET_COUNT_MAX := 4
+const CABINET_COUNT_MIN := 3
+const CABINET_COUNT_MAX := 5
 const CABINET_EXIT_OFFSET := 0.88
-const STONE_COUNT_MIN := 4
-const STONE_COUNT_MAX := 8
+const STONE_COUNT_MIN := 5
+const STONE_COUNT_MAX := 9
 const STONE_DOUBLE_AMOUNT_CHANCE := 0.25
-const LAMP_COUNT_MIN := 4
-const LAMP_COUNT_MAX := 6
+const LAMP_COUNT_MIN := 5
+const LAMP_COUNT_MAX := 7
 const LAMP_ENERGY_MIN := 1.2
 const LAMP_ENERGY_MAX := 1.6
 const LAMP_RANGE_MIN := 6.0
 const LAMP_RANGE_MAX := 8.2
 const COVER_FILL_CHANCE := 0.45
 const EXTRA_STONES_PER_EVENT_DEFAULT := 2
+
+## 0.4：随机地图里的危险物与武器补给数量。
+const LANDMINE_COUNT_MIN := 3
+const LANDMINE_COUNT_MAX := 5
+const PISTOL_PICKUP_COUNT := 1
+const AMMO_PICKUP_COUNT_MIN := 1
+const AMMO_PICKUP_COUNT_MAX := 2
 
 ## 地面／走廊与房间的低多边形色调（每间房从调色板取一种，避免整图一张底色）。
 const CORRIDOR_FLOOR_COLOR := Color(0.065, 0.085, 0.125, 1.0)

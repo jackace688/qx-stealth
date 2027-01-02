@@ -25,6 +25,15 @@ const CROUCH_NOISE_RADIUS := 1.2
 ## 移动时每隔多少秒发出一次脚步声噪音事件（供敌人听觉使用）。
 const NOISE_EMIT_INTERVAL := 0.3
 
+## 0.4 体力条：奔跑消耗体力，耗尽后自动退出奔跑；停止奔跑一段时间后恢复。
+const STAMINA_MAX := 100.0
+const STAMINA_DRAIN_PER_SECOND := 18.0
+const STAMINA_REGEN_PER_SECOND := 13.0
+const STAMINA_REGEN_DELAY := 0.9
+const STAMINA_SPRINT_MIN := 12.0
+const STAMINA_IDLE_REGEN_MULTIPLIER := 1.35
+const STAMINA_CROUCH_REGEN_MULTIPLIER := 1.1
+
 ## 玩家动画库中的五个标准片段（见 tools/build_player_animations.gd）。
 const ANIM_LIBRARY_NAME := "stealth"
 const ANIMATION_LIBRARY_PATH := "res://assets/models/animations/kaykit/player_animations.res"

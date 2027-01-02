@@ -8,12 +8,18 @@ signal hidden_changed(hidden: bool)
 signal stones_changed(count: int)
 signal interact_requested
 signal throw_requested
+signal stamina_changed(value: float, maximum: float)
+signal stunned_changed(stunned: bool)
+signal equipment_changed
+signal taser_used(target: Node3D, from_position: Vector3, to_position: Vector3)
+signal pistol_fired(from_position: Vector3, to_position: Vector3)
 
 enum MoveMode { STAND, CROUCH, SPRINT }
 
 const Cfg = preload("res://config/movement_config.gd")
 const InputSetup = preload("res://scripts/core/input_setup.gd")
 const Stealth = preload("res://config/stealth_config.gd")
+const EquipmentCfg = preload("res://config/equipment_config.gd")
 const WEAPON_MESH_NAMES := ["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Knife", "Throwable"]
 
 @export var initial_facing_yaw_degrees := 180.0
@@ -27,6 +33,11 @@ var input_enabled := true
 var joystick_input := Vector2.ZERO
 var move_dir := Vector3.ZERO
 var stones := 0
+var stamina := Cfg.STAMINA_MAX
+var taser_charges := EquipmentCfg.TASER_START_CHARGES
+var has_pistol := false
+var pistol_ammo := 0
+var selected_item := 0
 
 
 var _anim_player: AnimationPlayer
@@ -39,12 +50,19 @@ var _hidden := false
 var _hiding_cabinet: Node = null
 var _throw_cooldown := 0.0
 var _debug_visible := false
+var _stamina_regen_delay := 0.0
+var _stunned := false
+var _stun_timer := 0.0
+var _taser_cooldown := 0.0
+var _pistol_cooldown := 0.0
 
 
 func _ready() -> void:
 	InputSetup.ensure_actions()
 	add_to_group("player")
 	stones = Stealth.STARTING_STONES
+	stamina = Cfg.STAMINA_MAX
+	taser_charges = EquipmentCfg.TASER_START_CHARGES
 	collision_layer = Cfg.COLLISION_LAYER
 	collision_mask = Cfg.COLLISION_MASK
 	floor_snap_length = 0.2
@@ -61,16 +79,34 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
-		if _hidden or input_enabled:
+		if _hidden or (input_enabled and not _stunned):
 			interact_requested.emit()
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("throw_stone"):
-		if not _hidden and input_enabled and stones > 0 and _throw_cooldown <= 0.0:
+		if not _hidden and input_enabled and not _stunned and stones > 0 and _throw_cooldown <= 0.0:
 			throw_requested.emit()
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("use_taser"):
+		_try_use_taser()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("fire_pistol"):
+		_try_fire_pistol()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("select_item_1"):
+		select_item(0)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("select_item_2"):
+		select_item(1)
+		get_viewport().set_input_as_handled()
+		return
 	if _hidden:
+		return
+	if _stunned:
 		return
 	if event.is_action_pressed("crouch_toggle"):
 		toggle_crouch()
@@ -82,10 +118,24 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_throw_cooldown = maxf(0.0, _throw_cooldown - delta)
+	_taser_cooldown = maxf(0.0, _taser_cooldown - delta)
+	_pistol_cooldown = maxf(0.0, _pistol_cooldown - delta)
+	if _stunned:
+		_stun_timer = maxf(0.0, _stun_timer - delta)
+		if _stun_timer <= 0.0:
+			_stunned = false
+			stunned_changed.emit(false)
+		velocity = Vector3.ZERO
+		move_dir = Vector3.ZERO
+		_moving = false
+		_update_stamina(delta)
+		_update_animation(false)
+		return
 	if _hidden:
 		velocity = Vector3.ZERO
 		move_dir = Vector3.ZERO
 		_moving = false
+		_update_stamina(delta)
 		return
 	var input_vec := _read_move_input()
 	var world_dir := _screen_to_world(input_vec)
@@ -107,6 +157,7 @@ func _physics_process(delta: float) -> void:
 		model.rotation.y = lerp_angle(model.rotation.y, target_yaw, clampf(Cfg.TURN_SPEED * delta, 0.0, 1.0))
 	_update_animation(false)
 	_update_noise_emission(delta)
+	_update_stamina(delta)
 
 
 ## 摇杆/触屏输入优先；没有摇杆输入时读取键盘方向。
@@ -157,6 +208,34 @@ func _get_noise_radius() -> float:
 			return Cfg.SPRINT_NOISE_RADIUS
 		_:
 			return Cfg.WALK_NOISE_RADIUS
+
+
+## 0.4 体力条：奔跑消耗，停止奔跑一段时间后恢复；耗尽自动退出奔跑。
+func _update_stamina(delta: float) -> void:
+	var draining := _moving and move_mode == MoveMode.SPRINT and input_enabled
+	if draining:
+		var before := stamina
+		stamina = maxf(0.0, stamina - Cfg.STAMINA_DRAIN_PER_SECOND * delta)
+		_stamina_regen_delay = Cfg.STAMINA_REGEN_DELAY
+		if not is_equal_approx(before, stamina):
+			stamina_changed.emit(stamina, Cfg.STAMINA_MAX)
+		if stamina <= 0.0 and move_mode == MoveMode.SPRINT:
+			_set_move_mode(MoveMode.STAND)
+		return
+	if _stamina_regen_delay > 0.0:
+		_stamina_regen_delay = maxf(0.0, _stamina_regen_delay - delta)
+		return
+	if stamina >= Cfg.STAMINA_MAX:
+		return
+	var multiplier := 1.0
+	if not _moving:
+		multiplier = Cfg.STAMINA_IDLE_REGEN_MULTIPLIER
+	elif move_mode == MoveMode.CROUCH:
+		multiplier = Cfg.STAMINA_CROUCH_REGEN_MULTIPLIER
+	var before_regen := stamina
+	stamina = minf(Cfg.STAMINA_MAX, stamina + Cfg.STAMINA_REGEN_PER_SECOND * multiplier * delta)
+	if not is_equal_approx(before_regen, stamina):
+		stamina_changed.emit(stamina, Cfg.STAMINA_MAX)
 
 
 ## 移动时按固定间隔通过统一声音事件总线发出脚步噪音（奔跑半径最大）。
@@ -268,19 +347,21 @@ func _setup_debug_shape() -> void:
 # ---- 供 HUD、虚拟摇杆与测试调用 ----
 
 func toggle_crouch() -> void:
-	if _hidden:
+	if _hidden or _stunned:
 		return
 	_set_move_mode(MoveMode.STAND if move_mode == MoveMode.CROUCH else MoveMode.CROUCH)
 
 
 func toggle_sprint() -> void:
-	if _hidden:
+	if _hidden or _stunned:
 		return
 	_set_move_mode(MoveMode.STAND if move_mode == MoveMode.SPRINT else MoveMode.SPRINT)
 
 
 func _set_move_mode(new_mode: int) -> void:
 	if move_mode == new_mode:
+		return
+	if new_mode == MoveMode.SPRINT and stamina < Cfg.STAMINA_SPRINT_MIN:
 		return
 	move_mode = new_mode
 	move_mode_changed.emit(move_mode)
@@ -305,6 +386,8 @@ func set_debug_visible(enabled: bool) -> void:
 func place_at(world_position: Vector3, yaw_degrees: float) -> void:
 	global_position = world_position
 	velocity = Vector3.ZERO
+	_stunned = false
+	_stun_timer = 0.0
 	model.rotation.y = deg_to_rad(yaw_degrees)
 	reset_physics_interpolation()
 
@@ -345,10 +428,183 @@ func is_moving() -> bool:
 	return _moving
 
 
+# ---- 0.4 体力、受击与武器 ----
+
+func get_stamina() -> float:
+	return stamina
+
+
+func get_stamina_max() -> float:
+	return Cfg.STAMINA_MAX
+
+
+func get_stamina_ratio() -> float:
+	return clampf(stamina / Cfg.STAMINA_MAX, 0.0, 1.0)
+
+
+func is_stunned() -> bool:
+	return _stunned
+
+
+func apply_stun(duration: float) -> void:
+	if duration <= 0.0 or _hidden:
+		return
+	_stunned = true
+	_stun_timer = maxf(_stun_timer, duration)
+	if move_mode == MoveMode.SPRINT:
+		_set_move_mode(MoveMode.STAND)
+	joystick_input = Vector2.ZERO
+	velocity = Vector3.ZERO
+	_moving = false
+	stunned_changed.emit(true)
+	_update_animation(false)
+
+
+func apply_hit(hit: Dictionary) -> void:
+	if not input_enabled or _hidden:
+		return
+	var kind := String(hit.get("kind", ""))
+	if kind == "stun":
+		apply_stun(float(hit.get("duration", 0.0)))
+
+
+func get_taser_charges() -> int:
+	return taser_charges
+
+
+func get_pistol_ammo() -> int:
+	return pistol_ammo
+
+
+func give_pistol() -> bool:
+	if has_pistol:
+		return false
+	has_pistol = true
+	pistol_ammo = EquipmentCfg.PISTOL_PICKUP_AMMO
+	equipment_changed.emit()
+	return true
+
+
+func add_pistol_ammo(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	var added := clampi(pistol_ammo + amount, 0, EquipmentCfg.PISTOL_MAX_AMMO) - pistol_ammo
+	if added > 0:
+		pistol_ammo += added
+		equipment_changed.emit()
+	return added
+
+
+func select_item(index: int) -> void:
+	var clamped: int = clampi(index, 0, 1)
+	if selected_item == clamped:
+		return
+	selected_item = clamped
+	equipment_changed.emit()
+
+
+func get_selected_item_name() -> String:
+	if selected_item == 1 and has_pistol:
+		return "消音手枪"
+	return "电击器"
+
+
+func use_taser() -> void:
+	_try_use_taser()
+
+
+func fire_pistol() -> void:
+	_try_fire_pistol()
+
+
+func _try_use_taser() -> void:
+	if _hidden or _stunned or not input_enabled:
+		return
+	if _taser_cooldown > 0.0 or taser_charges <= 0:
+		return
+	var target := _find_enemy_in_front(EquipmentCfg.TASER_RANGE)
+	if target == null:
+		return
+	_taser_cooldown = EquipmentCfg.TASER_COOLDOWN
+	taser_charges -= 1
+	var origin := global_position + Vector3(0.0, 1.0, 0.0)
+	var target_point := target.global_position + Vector3(0.0, 1.0, 0.0)
+	HitReceiver.deliver(target, {
+		"kind": "stun",
+		"duration": EquipmentCfg.TASER_STUN_SECONDS,
+		"source": "taser",
+		"origin": global_position,
+	})
+	SoundEvents.emit_noise(global_position, EquipmentCfg.TASER_NOISE_RADIUS, self)
+	taser_used.emit(target, origin, target_point)
+	equipment_changed.emit()
+
+
+func _try_fire_pistol() -> void:
+	if _hidden or _stunned or not input_enabled:
+		return
+	if not has_pistol or pistol_ammo <= 0 or _pistol_cooldown > 0.0:
+		return
+	var target := _find_enemy_in_front(EquipmentCfg.PISTOL_RANGE)
+	if target == null:
+		return
+	_pistol_cooldown = EquipmentCfg.PISTOL_COOLDOWN
+	pistol_ammo -= 1
+	var origin := global_position + Vector3(0.0, 1.15, 0.0)
+	var target_point := target.global_position + Vector3(0.0, 1.1, 0.0)
+	HitReceiver.deliver(target, {
+		"kind": "down",
+		"source": "pistol",
+		"origin": global_position,
+	})
+	SoundEvents.emit_noise(global_position, EquipmentCfg.PISTOL_NOISE_RADIUS, self)
+	AlertManager.add_wanted_stars(EquipmentCfg.PISTOL_WANTED_STARS, global_position)
+	pistol_fired.emit(origin, target_point)
+	equipment_changed.emit()
+
+
+func _find_enemy_in_front(max_range: float) -> Node3D:
+	var facing := get_facing_direction()
+	var best: Node3D = null
+	var best_distance := max_range + 0.001
+	for node in get_tree().get_nodes_in_group("enemy"):
+		if node == null or not is_instance_valid(node) or not node is Node3D:
+			continue
+		var enemy := node as Node3D
+		if enemy.has_method("is_defeated") and bool(enemy.call("is_defeated")):
+			continue
+		var to_enemy := enemy.global_position - global_position
+		to_enemy.y = 0.0
+		var distance := to_enemy.length()
+		if distance > max_range or distance > best_distance or distance < 0.05:
+			continue
+		var dir := to_enemy / distance
+		if facing.dot(dir) < 0.55:
+			continue
+		if not _has_clear_shot(enemy):
+			continue
+		best = enemy
+		best_distance = distance
+	return best
+
+
+func _has_clear_shot(enemy: Node3D) -> bool:
+	if not is_inside_tree() or get_world_3d() == null:
+		return true
+	var from_point := global_position + Vector3(0.0, 1.0, 0.0)
+	var to_point := enemy.global_position + Vector3(0.0, 1.0, 0.0)
+	var query := PhysicsRayQueryParameters3D.create(from_point, to_point, Cfg.COLLISION_MASK, [self])
+	var result := get_world_3d().direct_space_state.intersect_ray(query)
+	if result.is_empty():
+		return true
+	var collider: Variant = result.get("collider")
+	return collider == enemy
+
+
 # ---- 0.2 躲藏与石子 ----
 
 func enter_hiding(cabinet: Node) -> void:
-	if _hidden or cabinet == null:
+	if _hidden or cabinet == null or _stunned:
 		return
 	_hidden = true
 	_hiding_cabinet = cabinet

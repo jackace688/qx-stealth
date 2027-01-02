@@ -74,6 +74,9 @@ var _sight_query: PhysicsRayQueryParameters3D = null
 var _sight_exclude: Array[RID] = []
 var _vision_query: PhysicsRayQueryParameters3D = null
 var _vision_exclude: Array[RID] = []
+var _stunned := false
+var _stun_timer := 0.0
+var _defeated := false
 
 var _alert_ui: Node3D = null
 var _alert_bar_fill: MeshInstance3D = null
@@ -108,6 +111,17 @@ func _exit_tree() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _defeated:
+		velocity = Vector3.ZERO
+		return
+	if _stunned:
+		_stun_timer = maxf(0.0, _stun_timer - delta)
+		_can_see_player = false
+		velocity = Vector3.ZERO
+		if _stun_timer <= 0.0:
+			_wake_from_stun()
+		_update_animation()
+		return
 	if player == null or not is_instance_valid(player):
 		player = _find_player()
 	_can_see_player = _check_vision()
@@ -544,6 +558,8 @@ func _find_nearest_patrol_point_index() -> int:
 func _on_noise_emitted(noise_position: Vector3, radius: float, source: Node) -> void:
 	if source == self:
 		return
+	if _stunned or _defeated:
+		return
 	if state == State.DISCOVERED or state == State.CHASE:
 		return
 	var flat := Vector3(noise_position.x - global_position.x, 0.0, noise_position.z - global_position.z)
@@ -593,6 +609,8 @@ func _apply_search_center(center_position: Vector3) -> void:
 
 ## 通缉 2/3 星时由 AlertManager 调用：2 星让正在搜索的敌人共享目击点，3 星让其余敌人也前往搜索。
 func order_search(shared_position: Vector3, force_start: bool = false) -> void:
+	if _stunned or _defeated:
+		return
 	if state == State.CHASE or state == State.DISCOVERED:
 		return
 	if state == State.SEARCH:
@@ -903,6 +921,9 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 	_last_capture_progress = -1.0
 	_capture_done = false
 	_cabinet_inspect_timer = 0.0
+	_stunned = false
+	_stun_timer = 0.0
+	_defeated = false
 	capture_progress_changed.emit(0.0)
 	_can_see_player = false
 	_sight_query = null
@@ -919,8 +940,17 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 	_force_vision_refresh = true
 	_ui_last_state = -1
 	_ui_last_alert = -1.0
+	if _anim_player != null:
+		_anim_player.speed_scale = 1.0
+	if _vision_mesh != null:
+		_vision_mesh.visible = true
+	if _alert_ui != null:
+		_alert_ui.visible = true
+	if _debug_ray_mesh != null:
+		_debug_ray_mesh.visible = debug_visible
 	if model != null:
 		model.rotation.y = _facing_yaw
+		model.rotation.z = 0.0
 	reset_physics_interpolation()
 	_orient_alert_ui()
 	_update_alert_ui()
@@ -940,7 +970,7 @@ func set_debug_visible(enabled: bool) -> void:
 	if _debug_capsule != null:
 		_debug_capsule.visible = enabled
 	if _debug_ray_mesh != null:
-		_debug_ray_mesh.visible = enabled
+		_debug_ray_mesh.visible = enabled and not _defeated and not _stunned
 	if enabled:
 		_vision_timer = 0.0
 		_force_vision_refresh = true
@@ -951,6 +981,10 @@ func toggle_debug() -> void:
 
 
 func get_state_name() -> String:
+	if _defeated:
+		return "倒地"
+	if _stunned:
+		return "眩晕"
 	match state:
 		State.SUSPICIOUS:
 			return "起疑 ?"
@@ -967,6 +1001,10 @@ func get_state_name() -> String:
 
 
 func get_state_symbol() -> String:
+	if _defeated:
+		return "×"
+	if _stunned:
+		return "…"
 	match state:
 		State.SUSPICIOUS:
 			return Cfg.ALERT_ICON_TEXT_SUSPICIOUS
@@ -983,19 +1021,21 @@ func get_state_symbol() -> String:
 
 
 func get_alert_ratio() -> float:
+	if _defeated or _stunned:
+		return 0.0
 	return alert
 
 
 func get_alert_percent() -> int:
-	return int(round(alert * 100.0))
+	return int(round(get_alert_ratio() * 100.0))
 
 
 func is_discovered() -> bool:
-	return state == State.DISCOVERED
+	return not _stunned and not _defeated and state == State.DISCOVERED
 
 
 func is_suspicious() -> bool:
-	return state == State.SUSPICIOUS
+	return not _stunned and not _defeated and state == State.SUSPICIOUS
 
 
 func is_investigating() -> bool:
@@ -1003,18 +1043,20 @@ func is_investigating() -> bool:
 
 
 func is_chasing() -> bool:
-	return state == State.CHASE
+	return not _stunned and not _defeated and state == State.CHASE
 
 
 func is_searching() -> bool:
-	return state == State.SEARCH
+	return not _stunned and not _defeated and state == State.SEARCH
 
 
 func is_returning() -> bool:
-	return state == State.RETURN
+	return not _stunned and not _defeated and state == State.RETURN
 
 
 func is_hostile() -> bool:
+	if _stunned or _defeated:
+		return false
 	return state == State.DISCOVERED or state == State.CHASE or state == State.SEARCH
 
 
@@ -1023,13 +1065,15 @@ func is_captured() -> bool:
 
 
 func get_capture_progress() -> float:
+	if _stunned or _defeated:
+		return 0.0
 	if _capture_done:
 		return 1.0
 	return clampf(_capture_timer / Cfg.CAPTURE_HOLD_SECONDS, 0.0, 1.0)
 
 
 func can_see_player() -> bool:
-	return _can_see_player
+	return _can_see_player and not _stunned and not _defeated
 
 
 func get_vision_status_text() -> String:
@@ -1042,6 +1086,102 @@ func get_distance_to_player() -> float:
 
 func get_debug_ray_count() -> int:
 	return _vision_ray_ends.size()
+
+
+# ---------------- 0.4 通用受击接口（电击器 / 消音手枪 / 地雷） ----------------
+
+func apply_hit(hit: Dictionary) -> void:
+	if _defeated:
+		return
+	var kind := String(hit.get("kind", ""))
+	if kind == "stun":
+		apply_stun(float(hit.get("duration", 0.0)))
+	elif kind == "down":
+		_defeat()
+
+
+func apply_stun(duration: float) -> void:
+	if _defeated or duration <= 0.0:
+		return
+	_stunned = true
+	_stun_timer = maxf(_stun_timer, duration)
+	_can_see_player = false
+	_capture_timer = 0.0
+	_last_capture_progress = -1.0
+	velocity = Vector3.ZERO
+	_vision_status = "眩晕"
+	if state != State.PATROL:
+		_enter_state(State.PATROL)
+	else:
+		_set_alert_value(0.0)
+	if _vision_mesh != null:
+		_vision_mesh.visible = false
+	if _debug_ray_mesh != null:
+		_debug_ray_mesh.visible = false
+	if _alert_ui != null:
+		_alert_ui.visible = false
+	if _anim_player != null:
+		_anim_player.speed_scale = 0.0
+	state_changed.emit(state)
+
+
+func _wake_from_stun() -> void:
+	_stunned = false
+	_stun_timer = 0.0
+	_vision_status = "无目标"
+	if _anim_player != null:
+		_anim_player.speed_scale = 1.0
+	if _vision_mesh != null:
+		_vision_mesh.visible = true
+	if _alert_ui != null:
+		_alert_ui.visible = true
+	if _debug_ray_mesh != null:
+		_debug_ray_mesh.visible = debug_visible
+	_force_vision_refresh = true
+	_vision_timer = 0.0
+	_ui_last_state = -1
+	_update_alert_ui()
+	state_changed.emit(state)
+
+
+func _defeat() -> void:
+	if _defeated:
+		return
+	_defeated = true
+	_stunned = false
+	_stun_timer = 0.0
+	_can_see_player = false
+	_capture_timer = 0.0
+	_last_capture_progress = -1.0
+	velocity = Vector3.ZERO
+	_investigate_active = false
+	_vision_status = "倒地"
+	_set_alert_value(0.0)
+	if _anim_player != null:
+		_anim_player.speed_scale = 0.0
+	if model != null:
+		model.rotation.z = 1.35
+	if _vision_mesh != null:
+		_vision_mesh.visible = false
+	if _debug_ray_mesh != null:
+		_debug_ray_mesh.visible = false
+	if _alert_ui != null:
+		_alert_ui.visible = false
+	_force_vision_refresh = true
+	_ui_last_state = -1
+	state_changed.emit(state)
+
+
+func is_stunned() -> bool:
+	return _stunned
+
+
+func is_defeated() -> bool:
+	return _defeated
+
+
+func get_stun_remaining() -> float:
+	return _stun_timer
 
 
 func get_alert_icon_text() -> String:

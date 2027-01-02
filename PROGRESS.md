@@ -4,13 +4,43 @@
 
 ## 当前状态
 
-- 当前版本：**0.3 通缉星级（先 3 星）**（在 0.2/0.2R 基础上新增通缉星级、升星、脱离视线倒计时消星、躲藏加速、2★/3★ 共享搜索；并根据 2027-01-02 用户反馈修复随机地图门楣/墙面共面接缝闪烁、进一步优化 Web 卡顿；待用户试玩验收）
+- 当前版本：**0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人）**（在 0.3 基础上新增电击器、消音手枪、有限弹药、体力条、地雷“眩晕 + 升星 + 引敌”、通用受击接口、道具基类；随机地图扩大至 60×48 米、6–8 房间、3–4 名基础敌人；待用户试玩验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（本轮实现；详细记录见下方 0.3 段）
-- 下一步：用户试玩 0.3（含最新闪烁/性能修复）并反馈问题；0.4 道具与武器、0.5 打磨（含难度分级、模型贴图、5 星大规模追捕扩展）按 ROADMAP 待开发，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
+- 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（含 2027-01-02 门楣接缝/性能修复，提交 f1ab201 及之前 9b726cf）；0.4 代码实现与本地导出通过（本轮实现；详细记录见下方 0.4 段，待提交/上线/用户试玩验收）
+- 下一步：补齐 PROGRESS 记录并提交推送 0.4 改动，确认 GitHub Actions 导出发布成功；用户试玩 0.4 并反馈问题；0.5 打磨（音效、新手引导、模型贴图、手机体验、难度分级）与 5 星大规模追捕扩展按 ROADMAP 待后续确认，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-02 0.4 道具与武器（已实现并本地导出，待提交上线与用户试玩验收）
+
+- 范围：电击器、消音手枪、有限弹药、体力条、地雷（眩晕 + 升星 + 引敌）、通用受击接口、可扩展道具基类；随机地图扩大至 60m×48m（20×16 格）、6–8 个房间、3–4 名基础敌人（加强巡逻事件最多 5 名）、更多掩体/柜子/石子/灯；三关手工关同步加入地雷与武器弹药拾取。按用户 2027-01-02 指示，本轮不新增/运行冒烟测试，由用户试玩验收。
+- 新增文件：
+  - `config/equipment_config.gd`：电击器初始 3 次、射程 2.0m、半角 24°、眩晕 4.0s、冷却 1.0s；消音手枪拾取 4 发、弹药包 +2、上限 10 发、射程 9.0m、最大显示距离 12.0m、冷却 0.55s、噪音半径 7.0m；拾取半径 1.05m。
+  - `config/hazard_config.gd`：地雷触发半径 0.7m、石子触发 0.45m、布设延迟 0.35s、闪烁间隔 0.9s、玩家眩晕 2.0s、敌人眩晕 3.5s、噪音半径 14.0m、引爆通缉 +1 星。
+  - `scripts/core/hit_receiver.gd`：通用受击接口 `HitReceiver.deliver(target, hit)` / `apply(...)`。
+  - `scripts/items/item_base.gd`、`scripts/items/equipment_pickup.gd`：道具基类与拾取物（电击器 / 手枪 / 弹药）。
+  - `scripts/game/landmine.gd`：可见闪烁地雷，玩家或石子触发后延迟引爆，范围眩晕、发出噪音，并给通缉 +1 星；被引爆后留在原地（延迟 12.0s 移除）。
+- 修改文件：
+  - `config/movement_config.gd`：体力参数（最大 100、奔跑消耗 18/s、停止奔跑 0.9s 后恢复 13/s、冲刺需体力 ≥12、站立恢复 ×1.35、蹲下恢复 ×1.1）与 `SPRINT_LOCKOUT_SECONDS` 0.4s。
+  - `config/level_spec.gd` / `scripts/game/map_generator.gd`：随机地图扩大到 20×16 格（60×48m）、房间 6–8、基础敌人 3–4（加强巡逻最多 5）、柜 3–5、石头 5–9、灯 5–7、地雷 3–5、手枪掉落 1、弹药包 1–2；生成结果包含武器/弹药拾取点与地雷点。
+  - `scripts/player/player.gd`：体力、眩晕与行动锁定、电击器（`use_taser`/`can_use_taser`）、消音手枪（`fire_pistol`/`can_fire_pistol`）、道具切换（`select_item`）、`apply_stun`、`apply_hit`、`give_pistol`/`add_pistol_ammo` 等；新增 `stamina_changed`、`stunned_changed`、`equipment_changed`、`taser_used`、`pistol_fired` 信号。
+  - `scripts/enemy/enemy.gd`：`apply_stun`、`apply_hit`（击倒/脱战）、`is_stunned`/`is_defeated`/`get_stun_remaining`；眩晕时停止 AI、隐藏视野/UI、禁用视线与噪音响应；兼容共享搜索与奔跑动画切换。
+  - `scripts/core/alert_manager.gd`：新增 `add_wanted_stars(stars, position)`（地雷/手枪升星入口）。
+  - `scripts/game/training_yard.gd`：布置地雷与武器/弹药拾取；接收玩家 `taser_used`/`pistol_fired` 信号生成电击/枪口/弹道效果与噪音；处理地雷引爆与敌人受击；查询接口 `get_landmines()`/`get_equipment_pickups()`；随机关与三手工关均生效。
+  - `scripts/game/stone_projectile.gd`：加入 `stone_projectile` 组，记录飞行状态与落地信号（用于引爆地雷）。
+  - `scripts/ui/hud.gd`：顶部体力条/数值；消息提示；道具行（电击次数 / 手枪弹药）；触屏按钮区新增电击/手枪并改为 3 列布局；F/R 键位提示；通缉面板与状态文案更新；抓捕进度与提示条位置调整。
+  - `scripts/main.gd` / `scenes/main.tscn`：标题“潜行 · 0.4 道具与武器”，状态文案“阶段 0.4：电击器 · 消音手枪 · 体力 · 地雷”。
+  - `config/input_setup.gd`：新增 `use_taser`（F）、`fire_pistol`（R）、`select_item_1`（1）、`select_item_2`（2）。
+  - 字体：`tools/subset_font.py` 重新裁剪为 774 字符 / 642 汉字，`assets/fonts/NotoSansSC-Subset.otf` 215,308 B。
+  - 清理：删除 `tools/smoke_test.gd`（按用户要求不再保留/运行冒烟测试）。
+- 检查结果（按要求仅做必要检查）：
+  - `python tools/subset_font.py` exit 0。
+  - `godot --headless --path F:\QX --import` exit 0 后修复 `scripts/player/player.gd:202` 解析错误（`Expected indented block after "if" block`，体力/噪音函数缩进与 match 块恢复），修复后导入与启动均通过。
+  - 无界面启动 `godot --headless --fixed-fps 60 --path F:\QX --quit-after 5 res://scenes/game/training_yard.tscn -- --seed=12345` exit 0。
+  - Web 导出 `godot --headless --path F:\QX --export-release "Web" build/web/index.html` exit 0：10 个文件合计 35,544,216 B，`index.html` 中 `GODOT_THREADS_ENABLED=false`（移除误复制进 build/web 的字体后重新统计）。
+  - **未做**冒烟/自动试玩/线上试玩（按用户本轮要求）；0.4 手感、体力、武器、地雷与手机触控待用户试玩验收。
+- 提交与部署：待本次改动提交并推送至 `main` 后由 GitHub Actions 自动导出发布；部署与线上状态待确认后补充。
 
 ### 2027-01-02 0.3 后续修复：随机地图门楣接缝闪烁 + Web 卡顿优化（用户反馈）
 

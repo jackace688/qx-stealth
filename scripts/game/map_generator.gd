@@ -264,6 +264,37 @@ static func _try_generate(seed: int) -> Dictionary:
 		})
 		protected[cell] = true
 
+	# ---------- 0.4 地雷、消音手枪与弹药补给 ----------
+	var remaining_cells: Array[Vector2i] = []
+	for c in all_floor_cells:
+		if not protected.has(c):
+			remaining_cells.append(c)
+	_shuffle_cells(remaining_cells, rng)
+	var landmines: Array = []
+	var landmine_count: int = mini(rng.randi_range(Spec.LANDMINE_COUNT_MIN, Spec.LANDMINE_COUNT_MAX), remaining_cells.size())
+	for i in range(landmine_count):
+		var mine_cell: Vector2i = remaining_cells.pop_back()
+		var mine_center: Vector3 = _cell_center_world(mine_cell, 0.0)
+		landmines.append({
+			"position": Vector3(
+				mine_center.x + rng.randf_range(-0.32, 0.32),
+				0.0,
+				mine_center.z + rng.randf_range(-0.32, 0.32)
+			),
+		})
+		protected[mine_cell] = true
+
+	var weapon_pickups: Array = []
+	if not remaining_cells.is_empty():
+		var pistol_cell: Vector2i = remaining_cells.pop_back()
+		weapon_pickups.append({"kind": "pistol", "position": _cell_center_world(pistol_cell, 0.0)})
+		protected[pistol_cell] = true
+	var ammo_count: int = mini(rng.randi_range(Spec.AMMO_PICKUP_COUNT_MIN, Spec.AMMO_PICKUP_COUNT_MAX), remaining_cells.size())
+	for i in range(ammo_count):
+		var ammo_cell: Vector2i = remaining_cells.pop_back()
+		weapon_pickups.append({"kind": "ammo", "position": _cell_center_world(ammo_cell, 0.0)})
+		protected[ammo_cell] = true
+
 	var level_name: String = "随机地图 · 种子 %d" % seed
 	var summary: String = "出生点 → %s → 撤离点（%d 个房间·%d 名敌人）" % [target_name, room_count, enemy_list.size()]
 	return {
@@ -284,6 +315,8 @@ static func _try_generate(seed: int) -> Dictionary:
 		"enemies": enemy_list,
 		"cabinets": cabinets,
 		"stones": stones,
+		"landmines": landmines,
+		"weapon_pickups": weapon_pickups,
 		"lamps": lamps,
 		"props": props,
 		"barrels": barrels,

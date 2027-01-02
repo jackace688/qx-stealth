@@ -19,6 +19,10 @@ const StoneProjectileScript = preload("res://scripts/game/stone_projectile.gd")
 const QualityConfig = preload("res://config/quality_config.gd")
 const MapGenerator = preload("res://scripts/game/map_generator.gd")
 const MapSpec = preload("res://config/level_spec.gd")
+const EquipmentCfg = preload("res://config/equipment_config.gd")
+const HazardCfg = preload("res://config/hazard_config.gd")
+const EquipmentPickupScript = preload("res://scripts/items/equipment_pickup.gd")
+const LandmineScript = preload("res://scripts/game/landmine.gd")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
@@ -32,6 +36,8 @@ var _emissive_materials := {}
 var _enemies: Array = []
 var _cabinets: Array = []
 var _stone_pickups: Array = []
+var _equipment_pickups: Array = []
+var _landmines: Array = []
 var _lamps: Array = []
 var _target_item: Node3D
 var _extraction: Node3D
@@ -52,6 +58,11 @@ func _ready() -> void:
 	AlertManager.clear()
 	_apply_seed_override()
 	_level = Cfg.get_current_level()
+	if not bool(_level.get("generated", false)):
+		_level = _level.duplicate(true)
+		var extras: Dictionary = HazardCfg.get_manual_extras(Cfg.get_current_level_index())
+		_level["landmines"] = extras.get("landmines", [])
+		_level["weapon_pickups"] = extras.get("weapon_pickups", [])
 	var target_data: Dictionary = _level.get("target_item", {})
 	_target_pickup_radius = float(target_data.get("pickup_radius", 1.05))
 	_target_name = String(target_data.get("name", "情报芯片"))
@@ -62,6 +73,8 @@ func _ready() -> void:
 	_build_props()
 	_build_cabinets()
 	_build_stones()
+	_build_landmines()
+	_build_equipment_pickups()
 	_build_lamps()
 	_build_target_and_extraction()
 	_place_player()
@@ -82,10 +95,18 @@ func _ready() -> void:
 		hud.throw_requested.connect(_on_throw_requested)
 	if not hud.next_level_requested.is_connected(_on_next_level_requested):
 		hud.next_level_requested.connect(_on_next_level_requested)
+	if not hud.taser_requested.is_connected(_on_taser_requested):
+		hud.taser_requested.connect(_on_taser_requested)
+	if not hud.pistol_requested.is_connected(_on_pistol_requested):
+		hud.pistol_requested.connect(_on_pistol_requested)
 	if not player.interact_requested.is_connected(_on_interact_requested):
 		player.interact_requested.connect(_on_interact_requested)
 	if not player.throw_requested.is_connected(_on_throw_requested):
 		player.throw_requested.connect(_on_throw_requested)
+	if not player.taser_used.is_connected(_on_taser_used):
+		player.taser_used.connect(_on_taser_used)
+	if not player.pistol_fired.is_connected(_on_pistol_fired):
+		player.pistol_fired.connect(_on_pistol_fired)
 	_update_objective_text()
 	apply_quality(_quality, false)
 	_apply_cmdline_options()
@@ -105,6 +126,7 @@ func _physics_process(delta: float) -> void:
 		return
 	AlertManager.update_wanted(delta, player)
 	_update_stone_pickups()
+	_update_equipment_pickups()
 	if not bool(_target_item.call("is_collected")):
 		if _flat_distance(player.global_position, _target_item.global_position) <= _target_pickup_radius:
 			_target_item.call("collect")
@@ -187,6 +209,101 @@ func _update_stone_pickups() -> void:
 			if pickup.has_method("collect"):
 				pickup.call("collect")
 			_stone_pickups.remove_at(i)
+
+
+func _update_equipment_pickups() -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	if player.has_method("is_hidden") and bool(player.call("is_hidden")):
+		return
+	for i in range(_equipment_pickups.size() - 1, -1, -1):
+		var pickup = _equipment_pickups[i]
+		if pickup == null or not is_instance_valid(pickup):
+			_equipment_pickups.remove_at(i)
+			continue
+		var radius := EquipmentCfg.PICKUP_RADIUS
+		if pickup.get("pickup_radius") != null:
+			radius = float(pickup.get("pickup_radius"))
+		if _flat_distance(player.global_position, pickup.global_position) > radius:
+			continue
+		var kind := String(pickup.get("item_kind"))
+		if kind == "pistol":
+			if player.give_pistol():
+				pickup.call("collect")
+				_equipment_pickups.remove_at(i)
+				if hud.has_method("set_message"):
+					hud.call("set_message", "获得消音手枪（R 开枪，开枪会升星）", 3.2)
+		elif kind == "ammo":
+			var added := player.add_pistol_ammo(EquipmentCfg.PISTOL_PICKUP_AMMO)
+			if added > 0:
+				pickup.call("collect")
+				_equipment_pickups.remove_at(i)
+				if hud.has_method("set_message"):
+					hud.call("set_message", "手枪弹药 +%d" % added, 2.4)
+
+
+func _on_taser_requested() -> void:
+	if _game_over or _victory or player == null:
+		return
+	player.use_taser()
+
+
+func _on_pistol_requested() -> void:
+	if _game_over or _victory or player == null:
+		return
+	player.fire_pistol()
+
+
+func _on_taser_used(target: Node3D, from_position: Vector3, to_position: Vector3) -> void:
+	_spawn_tracer(from_position, to_position, Color(0.35, 0.95, 1.0, 1.0))
+	if hud.has_method("set_message"):
+		if target != null:
+			hud.call("set_message", "电击命中：敌人眩晕 4 秒", 2.4)
+		else:
+			hud.call("set_message", "电击器已使用", 1.6)
+
+
+func _on_pistol_fired(from_position: Vector3, to_position: Vector3) -> void:
+	_spawn_tracer(from_position, to_position, Color(1.0, 0.78, 0.35, 1.0))
+	if hud.has_method("set_message"):
+		hud.call("set_message", "消音手枪开火：通缉 +1 星", 2.6)
+
+
+func _spawn_tracer(from_position: Vector3, to_position: Vector3, color: Color) -> void:
+	var direction := to_position - from_position
+	var length := direction.length()
+	if length <= 0.05:
+		return
+	var mesh_instance := MeshInstance3D.new()
+	mesh_instance.name = "Tracer"
+	var box := BoxMesh.new()
+	box.size = Vector3(0.055, 0.055, length)
+	mesh_instance.mesh = box
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.emission_enabled = true
+	material.emission = color
+	material.emission_energy_multiplier = 2.5
+	mesh_instance.material_override = material
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mesh_instance)
+	mesh_instance.global_position = (from_position + to_position) * 0.5
+	var target_dir := direction.normalized()
+	if absf(target_dir.dot(Vector3.UP)) < 0.98:
+		mesh_instance.look_at(mesh_instance.global_position + target_dir, Vector3.UP)
+	else:
+		mesh_instance.rotation.x = PI * 0.5
+	var timer := get_tree().create_timer(0.14)
+	timer.timeout.connect(mesh_instance.queue_free)
+
+
+func _on_landmine_exploded(_world_position: Vector3, player_hit: bool) -> void:
+	if hud.has_method("set_message"):
+		if player_hit:
+			hud.call("set_message", "被地雷炸晕！通缉 +1 星", 3.0)
+		else:
+			hud.call("set_message", "地雷爆炸！通缉 +1 星", 2.6)
 
 
 ## 交互键：未躲藏时靠近躲藏柜进入；躲藏中则离开柜子。
@@ -352,6 +469,14 @@ func get_cabinets() -> Array:
 
 func get_stone_pickups() -> Array:
 	return _stone_pickups
+
+
+func get_landmines() -> Array:
+	return _landmines
+
+
+func get_equipment_pickups() -> Array:
+	return _equipment_pickups
 
 
 func get_level_data() -> Dictionary:
@@ -954,6 +1079,40 @@ func _build_stones() -> void:
 		pickup.call("configure", data)
 		root.add_child(pickup)
 		_stone_pickups.append(pickup)
+
+
+func _build_landmines() -> void:
+	var root := Node3D.new()
+	root.name = "Landmines"
+	add_child(root)
+	var mine_list: Array = _level.get("landmines", [])
+	for i in mine_list.size():
+		var data: Dictionary = mine_list[i]
+		var mine = LandmineScript.new()
+		mine.name = "Landmine_%d" % i
+		var position_data: Vector3 = data.get("position", Vector3.ZERO)
+		mine.position = Vector3(position_data.x, 0.0, position_data.z)
+		mine.call("configure", data)
+		mine.connect("exploded", _on_landmine_exploded)
+		root.add_child(mine)
+		_landmines.append(mine)
+
+
+func _build_equipment_pickups() -> void:
+	var root := Node3D.new()
+	root.name = "EquipmentPickups"
+	add_child(root)
+	var pickup_list: Array = _level.get("weapon_pickups", [])
+	for i in pickup_list.size():
+		var data: Dictionary = pickup_list[i]
+		var pickup = EquipmentPickupScript.new()
+		pickup.name = "EquipmentPickup_%d" % i
+		var position_data: Vector3 = data.get("position", Vector3.ZERO)
+		pickup.position = Vector3(position_data.x, 0.0, position_data.z)
+		if pickup.has_method("configure"):
+			pickup.call("configure", data)
+		root.add_child(pickup)
+		_equipment_pickups.append(pickup)
 
 
 func _build_lamps() -> void:
