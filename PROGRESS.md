@@ -23,7 +23,7 @@
   - HUD/场景事件：`scripts/ui/hud.gd` 各触屏/菜单按钮按下时播 `ui_click`，键鼠提示加入“M 静音”；`scripts/game/training_yard.gd` 进入关卡播 `game` 音乐，接入 `AlertManager.wanted_level_changed`（升星 wanted_up / 归零 wanted_clear）、敌人 `state_changed`（SUSPICIOUS→suspicious、DISCOVERED→discovered、CHASE→chase、SEARCH→search）、玩家 `hidden_changed`（hide/unhide）、`stunned_changed`（stun）、`taser_used`（taser）、`pistol_fired`（pistol）、`landmine.exploded`（explosion）、`throw_requested`（stone_throw）、石头/装备拾取（pickup/pickup_equipment）、目标收集（target_collected）、胜利/失败（victory/defeat 并停止音乐）、ESC/重开/回菜单/下一关（ui_click）。
   - 字体：新增中文/符号文字后重跑 `tools/subset_font.py`，子集 812 字符 / 680 汉字 / 225,108 B，已内嵌到 `export/web_shell.html`。
 - 验证：Godot `--headless --import` 退出码 0；`res://scenes/main.tscn` 与 `res://scenes/game/training_yard.tscn -- --seed=12345` 无界面启动退出码 0（stderr 有 headless 音频退出提示 `WARNING: 2 ObjectDB instances were leaked at exit` / `ERROR: 1 resources still in use at exit`，已试加 `_exit_tree` 清理仍未消除，退出码正常，浏览器与导出不受影响）；Web 导出退出码 0，9 个文件合计 **37,448,685 B**（`index.html` 315,243 B、`index.pck` 4,788,896 B、`index.wasm` 32,012,415 B、`index.js` 282,807 B 等，`GODOT_THREADS_ENABLED=false`）；本地无头 Chrome 预览（1262×568）确认主菜单新增“音量：75%”按钮、整体不裁切，点击后变为“音量：100%”，音量循环生效（`assets/audio` 已入 Web 构建）。未做自动冒烟/完整试玩；实际音色、强弱与各事件触发音量待用户试听反馈。
-- 文档/部署：更新 `CREDITS.md` 音效/音乐章节（均为项目原创 CC0，生成脚本与用途清单）、`ROADMAP.md` 顶部与 0.5 音效项、`PROGRESS.md` 当前状态与本记录；提交并推送全部音频相关改动与字体/文档，GitHub Actions 导出部署结果见提交后的线上验证记录。
+- 文档/部署：更新 `CREDITS.md` 音效/音乐章节（均为项目原创 CC0，生成脚本与用途清单）、`ROADMAP.md` 顶部与 0.5 音效项、`PROGRESS.md` 当前状态与本记录；代码与文档提交并推送 `main`（`792714c`）；GitHub Actions run `53241899422` 成功；线上 `https://ikun-god.ccwu.cc/` 返回 200，Pages 源站 `index.html` 315,243 B（Last-Modified 2027-01-02 03:27:15 GMT）与本次导出大小一致，待用户试听音效并反馈。
 
 ### 2027-01-02 0.5 模型与贴图第二轮：门洞并入墙体 + 参考图材质重做（用户反馈）
 
