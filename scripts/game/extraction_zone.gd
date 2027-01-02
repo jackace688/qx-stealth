@@ -9,7 +9,6 @@ var _active := false
 var _ring_material: StandardMaterial3D
 var _post_material: StandardMaterial3D
 var _pad_material: StandardMaterial3D
-var _light: OmniLight3D
 var _label: Label3D
 var _zone_name := "撤离点"
 var _radius := 1.35
@@ -124,16 +123,6 @@ func _build_visual() -> void:
 	_label.position = Vector3(0.0, 2.0, 0.0)
 	add_child(_label)
 
-	_light = OmniLight3D.new()
-	_light.name = "Light"
-	_light.light_energy = 1.2
-	_light.omni_range = 5.0
-	_light.omni_attenuation = 1.2
-	_light.shadow_enabled = false
-	_light.position = Vector3(0.0, 1.3, 0.0)
-	add_child(_light)
-
-
 func _apply_state() -> void:
 	if _ring_material == null:
 		return
@@ -145,8 +134,5 @@ func _apply_state() -> void:
 	_post_material.emission_energy_multiplier = energy * 0.55
 	_pad_material.emission = color
 	_pad_material.emission_energy_multiplier = 0.25
-	if _light != null:
-		_light.light_color = color
-		_light.light_energy = 1.8 if _active else 1.0
 	if _label != null:
 		_label.modulate = Color(color.r, color.g, color.b, 1.0).lightened(0.25)

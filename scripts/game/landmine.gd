@@ -14,7 +14,7 @@ var _trigger_radius := HazardCfg.LANDMINE_TRIGGER_RADIUS
 var _blast_radius := HazardCfg.LANDMINE_BLAST_RADIUS
 var _player: Node3D
 var _led_material: StandardMaterial3D
-var _led_light: OmniLight3D
+var _blink_on := false
 
 
 func configure(data: Dictionary) -> void:
@@ -34,10 +34,11 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	var blink_on: bool = fmod(_time, HazardCfg.LANDMINE_BLINK_PERIOD) < 0.16
+	if blink_on == _blink_on:
+		return
+	_blink_on = blink_on
 	if _led_material != null:
 		_led_material.emission_energy_multiplier = 4.2 if blink_on else 0.45
-	if _led_light != null:
-		_led_light.light_energy = 1.7 if blink_on else 0.22
 
 
 func _physics_process(delta: float) -> void:
@@ -135,16 +136,6 @@ func _spawn_flash(center: Vector3) -> void:
 	parent.add_child(flash)
 	flash.global_position = center
 
-	var light := OmniLight3D.new()
-	light.name = "FlashLight"
-	light.light_color = HazardCfg.LANDMINE_FLASH_COLOR
-	light.light_energy = 7.0
-	light.omni_range = _blast_radius * 2.3
-	light.omni_attenuation = 1.4
-	light.shadow_enabled = false
-	light.position = Vector3(0.0, 0.8, 0.0)
-	flash.add_child(light)
-
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.name = "FlashMesh"
 	var sphere := SphereMesh.new()
@@ -166,7 +157,6 @@ func _spawn_flash(center: Vector3) -> void:
 	var tween: Tween = flash.create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(mesh_instance, "scale", Vector3.ONE * (_blast_radius * 1.15), 0.3)
-	tween.tween_property(light, "light_energy", 0.0, 0.34)
 	tween.tween_property(material, "albedo_color", Color(1.0, 0.55, 0.2, 0.0), 0.3)
 	tween.chain().tween_callback(flash.queue_free)
 
@@ -224,13 +214,3 @@ func _build_visual() -> void:
 	led.position = Vector3(0.0, 0.15, 0.0)
 	led.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(led)
-
-	_led_light = OmniLight3D.new()
-	_led_light.name = "LedLight"
-	_led_light.light_color = HazardCfg.LANDMINE_LED_COLOR
-	_led_light.light_energy = 0.9
-	_led_light.omni_range = 2.2
-	_led_light.omni_attenuation = 1.6
-	_led_light.shadow_enabled = false
-	_led_light.position = Vector3(0.0, 0.4, 0.0)
-	add_child(_led_light)

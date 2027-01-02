@@ -52,6 +52,7 @@ var _cabinet_inspect_timer := 0.0
 var _anim_player: AnimationPlayer = null
 var _current_anim := ""
 var _vision_timer := 0.0
+var _vision_phase := 0.0
 var _vision_mesh: MeshInstance3D = null
 var _vision_array_mesh: ArrayMesh = null
 var _vision_material: StandardMaterial3D = null
@@ -505,7 +506,7 @@ func _update_state(delta: float) -> void:
 func _enter_state(new_state: int) -> void:
 	var previous_state: int = state
 	state = new_state
-	_vision_timer = 0.0
+	_vision_timer = _vision_phase
 	_cabinet_inspect_timer = 0.0
 	match new_state:
 		State.DISCOVERED:
@@ -890,6 +891,11 @@ func _update_alert_ui() -> void:
 
 # ---------------- 供关卡、HUD 与测试调用 ----------------
 
+func set_vision_phase_offset(offset_seconds: float) -> void:
+	_vision_phase = clampf(offset_seconds, 0.0, Cfg.VISION_UPDATE_INTERVAL)
+	_vision_timer = _vision_phase
+
+
 func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points: Array, player_node: Node3D) -> void:
 	player = player_node
 	_patrol_points.clear()
@@ -933,7 +939,7 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 		var first: Vector3 = _patrol_points[0]
 		if Vector2(global_position.x - first.x, global_position.z - first.z).length() <= Cfg.WAYPOINT_REACH_DISTANCE:
 			_patrol_index = 1 % _patrol_points.size()
-	_vision_timer = 0.0
+	_vision_timer = _vision_phase
 	_last_vision_pos = Vector3.INF
 	_last_vision_yaw = _facing_yaw
 	_last_vision_state = state
@@ -972,7 +978,7 @@ func set_debug_visible(enabled: bool) -> void:
 	if _debug_ray_mesh != null:
 		_debug_ray_mesh.visible = enabled and not _defeated and not _stunned
 	if enabled:
-		_vision_timer = 0.0
+		_vision_timer = _vision_phase
 		_force_vision_refresh = true
 
 
@@ -1138,7 +1144,7 @@ func _wake_from_stun() -> void:
 	if _debug_ray_mesh != null:
 		_debug_ray_mesh.visible = debug_visible
 	_force_vision_refresh = true
-	_vision_timer = 0.0
+	_vision_timer = _vision_phase
 	_ui_last_state = -1
 	_update_alert_ui()
 	state_changed.emit(state)

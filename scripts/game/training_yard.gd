@@ -24,6 +24,7 @@ const EquipmentCfg = preload("res://config/equipment_config.gd")
 const HazardCfg = preload("res://config/hazard_config.gd")
 const EquipmentPickupScript = preload("res://scripts/items/equipment_pickup.gd")
 const LandmineScript = preload("res://scripts/game/landmine.gd")
+const EnemyCfg = preload("res://config/enemy_config.gd")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
@@ -52,6 +53,8 @@ var _stone_pickups: Array = []
 var _equipment_pickups: Array = []
 var _landmines: Array = []
 var _lamps: Array = []
+var _lamp_positions: Array[Vector3] = []
+var _lamp_cull_timer := 0.0
 var _target_item: Node3D
 var _extraction: Node3D
 var _sun: DirectionalLight3D
@@ -160,6 +163,47 @@ func _physics_process(delta: float) -> void:
 		_update_objective_text()
 	if bool(_target_item.call("is_collected")) and _player_in_extraction:
 		_on_victory()
+
+
+func _process(delta: float) -> void:
+	if _lamps.is_empty():
+		return
+	_lamp_cull_timer -= delta
+	if _lamp_cull_timer > 0.0:
+		return
+	_lamp_cull_timer = Cfg.LAMP_CULL_INTERVAL
+	_update_lamp_culling()
+
+
+## 只保留离玩家最近的少量路灯点光源；灯头自发光仍全部保留。
+## Compatibility 渲染器会为每个可见点光源增加逐像素开销，灯多时在 Web/手机上尤其明显。
+func _update_lamp_culling() -> void:
+	if _lamps.is_empty() or player == null:
+		return
+	var high: bool = _quality == QualityConfig.QUALITY_HIGH
+	var max_visible: int = Cfg.LAMP_MAX_VISIBLE_HIGH if high else Cfg.LAMP_MAX_VISIBLE_LOW
+	var max_distance: float = Cfg.LAMP_ACTIVE_DISTANCE_HIGH if high else Cfg.LAMP_ACTIVE_DISTANCE_LOW
+	var p: Vector3 = player.global_position
+	var candidates: Array = []
+	for i in range(_lamps.size()):
+		var lamp_pos: Vector3 = _lamp_positions[i] if i < _lamp_positions.size() else Vector3.ZERO
+		var dx: float = p.x - lamp_pos.x
+		var dz: float = p.z - lamp_pos.z
+		candidates.append({"index": i, "dist2": dx * dx + dz * dz})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["dist2"]) < float(b["dist2"])
+	)
+	var chosen: Dictionary = {}
+	for k in range(candidates.size()):
+		if k >= max_visible:
+			break
+		if sqrt(float(candidates[k]["dist2"])) > max_distance:
+			break
+		chosen[int(candidates[k]["index"])] = true
+	for i in range(_lamps.size()):
+		var light = _lamps[i]
+		if light != null and is_instance_valid(light):
+			light.visible = chosen.has(i)
 
 
 func _apply_cmdline_options() -> void:
@@ -544,6 +588,7 @@ func apply_quality(quality: String, save: bool = false) -> void:
 		_sun.shadow_enabled = high
 	if _environment != null:
 		_environment.glow_enabled = high and Cfg.GLOW_ENABLED
+	_update_lamp_culling()
 	if hud != null:
 		hud.set_quality_text(QualityConfig.get_quality_label(_quality))
 	if save:
@@ -622,29 +667,47 @@ func _build_ground() -> void:
 		floor_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ground.add_child(floor_mesh)
 	else:
-		var floor_root := Node3D.new()
-		floor_root.name = "FloorRects"
-		ground.add_child(floor_root)
+		# 随机关地面矩形合并为单个网格 + 单个材质，用顶点色区分房间色调，减少 draw call 与材质切换。
+		var floor_mesh := MeshInstance3D.new()
+		floor_mesh.name = "FloorMesh"
+		var floor_verts: PackedVector3Array = PackedVector3Array()
+		var floor_normals: PackedVector3Array = PackedVector3Array()
+		var floor_colors: PackedColorArray = PackedColorArray()
 		for i in range(floor_rects.size()):
 			var rect: Dictionary = floor_rects[i]
 			var rect_size: Vector2 = rect["size"]
 			var rect_pos_value: Vector3 = rect["pos"]
 			var rect_color: Color = rect.get("color", Cfg.FLOOR_BASE_COLOR)
-			var rect_mesh := MeshInstance3D.new()
-			rect_mesh.name = "FloorRect_%d" % i
-			var rect_plane := PlaneMesh.new()
-			rect_plane.size = rect_size
-			rect_mesh.mesh = rect_plane
-			var rect_material := ShaderMaterial.new()
-			rect_material.shader = load(FLOOR_SHADER) as Shader
-			rect_material.set_shader_parameter("base_color", rect_color)
-			rect_material.set_shader_parameter("grid_color", Cfg.FLOOR_GRID_COLOR)
-			rect_material.set_shader_parameter("cell_size", Cfg.FLOOR_GRID_CELL)
-			rect_material.set_shader_parameter("floor_texture", TEX_FLOOR)
-			rect_mesh.material_override = rect_material
-			rect_mesh.position = Vector3(rect_pos_value.x, 0.0, rect_pos_value.z)
-			rect_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			floor_root.add_child(rect_mesh)
+			var fx0: float = rect_pos_value.x - rect_size.x * 0.5
+			var fx1: float = rect_pos_value.x + rect_size.x * 0.5
+			var fz0: float = rect_pos_value.z - rect_size.y * 0.5
+			var fz1: float = rect_pos_value.z + rect_size.y * 0.5
+			var quad: Array[Vector3] = [
+				Vector3(fx0, 0.0, fz0), Vector3(fx1, 0.0, fz0), Vector3(fx1, 0.0, fz1),
+				Vector3(fx0, 0.0, fz0), Vector3(fx1, 0.0, fz1), Vector3(fx0, 0.0, fz1),
+			]
+			for point in quad:
+				floor_verts.append(point)
+				floor_normals.append(Vector3.UP)
+				floor_colors.append(rect_color)
+		var floor_arrays: Array = []
+		floor_arrays.resize(Mesh.ARRAY_MAX)
+		floor_arrays[Mesh.ARRAY_VERTEX] = floor_verts
+		floor_arrays[Mesh.ARRAY_NORMAL] = floor_normals
+		floor_arrays[Mesh.ARRAY_COLOR] = floor_colors
+		var floor_array_mesh := ArrayMesh.new()
+		floor_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, floor_arrays)
+		var floor_material := ShaderMaterial.new()
+		floor_material.shader = load(FLOOR_SHADER) as Shader
+		floor_material.set_shader_parameter("use_vertex_color", true)
+		floor_material.set_shader_parameter("base_color", Cfg.FLOOR_BASE_COLOR)
+		floor_material.set_shader_parameter("grid_color", Cfg.FLOOR_GRID_COLOR)
+		floor_material.set_shader_parameter("cell_size", Cfg.FLOOR_GRID_CELL)
+		floor_material.set_shader_parameter("floor_texture", TEX_FLOOR)
+		floor_array_mesh.surface_set_material(0, floor_material)
+		floor_mesh.mesh = floor_array_mesh
+		floor_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ground.add_child(floor_mesh)
 
 	var floor_collision := CollisionShape3D.new()
 	floor_collision.name = "FloorCollision"
@@ -828,12 +891,16 @@ func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: b
 						break
 	var top_verts: Array[Vector3] = []
 	var top_normals: Array[Vector3] = []
+	var top_uvs: Array[Vector2] = []
 	var side_verts: Array[Vector3] = []
 	var side_normals: Array[Vector3] = []
+	var side_uvs: Array[Vector2] = []
 	var plinth_verts: Array[Vector3] = []
 	var plinth_normals: Array[Vector3] = []
+	var plinth_uvs: Array[Vector2] = []
 	var cap_verts: Array[Vector3] = []
 	var cap_normals: Array[Vector3] = []
+	var cap_uvs: Array[Vector2] = []
 	for cell_v in occupied.keys():
 		var cell: Vector3i = cell_v
 		var x0: float = xs[cell.x]
@@ -843,37 +910,38 @@ func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: b
 		var y0: float = ys[cell.y]
 		var y1: float = ys[cell.y + 1]
 		if not occupied.has(Vector3i(cell.x, cell.y + 1, cell.z)):
-			_append_mesh_quad(top_verts, top_normals, Vector3(x0, y1, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x0, y1, z1), Vector3.UP)
+			_append_mesh_quad(top_verts, top_normals, top_uvs, Vector3(x0, y1, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x0, y1, z1), Vector3.UP)
 		if not occupied.has(Vector3i(cell.x, cell.y - 1, cell.z)):
 			# 门楣底面（门洞顶）向下，使用与墙面相同的石材。
-			_append_mesh_quad(side_verts, side_normals, Vector3(x0, y0, z0), Vector3(x0, y0, z1), Vector3(x1, y0, z1), Vector3(x1, y0, z0), Vector3.DOWN)
+			_append_mesh_quad(side_verts, side_normals, side_uvs, Vector3(x0, y0, z0), Vector3(x0, y0, z1), Vector3(x1, y0, z1), Vector3(x1, y0, z0), Vector3.DOWN)
 		if y1 <= plinth_top + 0.001:
-			_append_wall_cell_sides(plinth_verts, plinth_normals, occupied, cell, xs, zs, ys)
+			_append_wall_cell_sides(plinth_verts, plinth_normals, plinth_uvs, occupied, cell, xs, zs, ys)
 		elif y0 >= cap_bottom - 0.001:
-			_append_wall_cell_sides(cap_verts, cap_normals, occupied, cell, xs, zs, ys)
+			_append_wall_cell_sides(cap_verts, cap_normals, cap_uvs, occupied, cell, xs, zs, ys)
 		else:
-			_append_wall_cell_sides(side_verts, side_normals, occupied, cell, xs, zs, ys)
+			_append_wall_cell_sides(side_verts, side_normals, side_uvs, occupied, cell, xs, zs, ys)
 
 	var stone: Color = Color(0.62, 0.61, 0.59, 1.0).lerp(color, 0.10)
 	if outer:
 		stone = stone.darkened(0.10)
 	var cap_color := Color(0.80, 0.79, 0.76, 1.0)
 	var plinth_color := Color(0.34, 0.35, 0.38, 1.0)
-	var side_material := _get_textured_material("wall_side_stone", stone, 0.88, TEX_WALL_PANEL, 0.0, 0.62, true)
-	var top_material := _get_textured_material("wall_cap_top", cap_color, 0.78, TEX_WALL_TOP, 0.0, 0.58, true)
-	var cap_material := _get_textured_material("wall_cap_band", cap_color.darkened(0.03), 0.80, TEX_WALL_TOP, 0.0, 0.66, true)
-	var plinth_material := _get_textured_material("wall_plinth", plinth_color, 0.92, TEX_WALL_PANEL, 0.0, 0.85, true)
+	var side_material := _get_textured_material("wall_side_stone", stone, 0.88, TEX_WALL_PANEL, 0.0, 0.62, true, false)
+	var top_material := _get_textured_material("wall_cap_top", cap_color, 0.78, TEX_WALL_TOP, 0.0, 0.58, true, false)
+	var cap_material := _get_textured_material("wall_cap_band", cap_color.darkened(0.03), 0.80, TEX_WALL_TOP, 0.0, 0.66, true, false)
+	var plinth_material := _get_textured_material("wall_plinth", plinth_color, 0.92, TEX_WALL_PANEL, 0.0, 0.85, true, false)
 	var mesh := ArrayMesh.new()
-	_add_wall_surface(mesh, side_verts, side_normals, side_material)
-	_add_wall_surface(mesh, plinth_verts, plinth_normals, plinth_material)
-	_add_wall_surface(mesh, cap_verts, cap_normals, cap_material)
-	_add_wall_surface(mesh, top_verts, top_normals, top_material)
+	_add_wall_surface(mesh, side_verts, side_normals, side_uvs, side_material)
+	_add_wall_surface(mesh, plinth_verts, plinth_normals, plinth_uvs, plinth_material)
+	_add_wall_surface(mesh, cap_verts, cap_normals, cap_uvs, cap_material)
+	_add_wall_surface(mesh, top_verts, top_normals, top_uvs, top_material)
 	return mesh
 
 
 func _append_wall_cell_sides(
 	vertices: Array[Vector3],
 	normals: Array[Vector3],
+	uvs: Array[Vector2],
 	occupied: Dictionary,
 	cell: Vector3i,
 	xs: Array[float],
@@ -887,22 +955,23 @@ func _append_wall_cell_sides(
 	var y0: float = ys[cell.y]
 	var y1: float = ys[cell.y + 1]
 	if not occupied.has(Vector3i(cell.x - 1, cell.y, cell.z)):
-		_append_mesh_quad(vertices, normals, Vector3(x0, y1, z0), Vector3(x0, y1, z1), Vector3(x0, y0, z1), Vector3(x0, y0, z0), Vector3.LEFT)
+		_append_mesh_quad(vertices, normals, uvs, Vector3(x0, y1, z0), Vector3(x0, y1, z1), Vector3(x0, y0, z1), Vector3(x0, y0, z0), Vector3.LEFT)
 	if not occupied.has(Vector3i(cell.x + 1, cell.y, cell.z)):
-		_append_mesh_quad(vertices, normals, Vector3(x1, y1, z1), Vector3(x1, y1, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1), Vector3.RIGHT)
+		_append_mesh_quad(vertices, normals, uvs, Vector3(x1, y1, z1), Vector3(x1, y1, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1), Vector3.RIGHT)
 	if not occupied.has(Vector3i(cell.x, cell.y, cell.z - 1)):
-		_append_mesh_quad(vertices, normals, Vector3(x1, y1, z0), Vector3(x0, y1, z0), Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3.FORWARD)
+		_append_mesh_quad(vertices, normals, uvs, Vector3(x1, y1, z0), Vector3(x0, y1, z0), Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3.FORWARD)
 	if not occupied.has(Vector3i(cell.x, cell.y, cell.z + 1)):
-		_append_mesh_quad(vertices, normals, Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y0, z1), Vector3(x0, y0, z1), Vector3.BACK)
+		_append_mesh_quad(vertices, normals, uvs, Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y0, z1), Vector3(x0, y0, z1), Vector3.BACK)
 
 
-func _add_wall_surface(mesh: ArrayMesh, vertices: Array[Vector3], normals: Array[Vector3], material: Material) -> void:
+func _add_wall_surface(mesh: ArrayMesh, vertices: Array[Vector3], normals: Array[Vector3], uvs: Array[Vector2], material: Material) -> void:
 	if vertices.is_empty():
 		return
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(vertices)
 	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(normals)
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array(uvs)
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 
@@ -1008,15 +1077,30 @@ func _dedupe_sorted_floats(values: Array[float]) -> Array[float]:
 	return result
 
 
-func _append_mesh_quad(vertices: Array[Vector3], normals: Array[Vector3], p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, normal: Vector3) -> void:
+func _append_mesh_quad(vertices: Array[Vector3], normals: Array[Vector3], uvs: Array[Vector2], p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, normal: Vector3) -> void:
 	vertices.append(p0)
 	vertices.append(p1)
 	vertices.append(p2)
 	vertices.append(p0)
 	vertices.append(p2)
 	vertices.append(p3)
+	uvs.append(_wall_uv(p0, normal))
+	uvs.append(_wall_uv(p1, normal))
+	uvs.append(_wall_uv(p2, normal))
+	uvs.append(_wall_uv(p0, normal))
+	uvs.append(_wall_uv(p2, normal))
+	uvs.append(_wall_uv(p3, normal))
 	for i in range(6):
 		normals.append(normal)
+
+
+## 墙体合并网格的盒投影 UV（单位：米）：贴在墙面/顶面的世界坐标平面，配合材质 uv1_scale 使用。
+func _wall_uv(point: Vector3, normal: Vector3) -> Vector2:
+	if absf(normal.y) > 0.5:
+		return Vector2(point.x, point.z)
+	if absf(normal.x) > 0.5:
+		return Vector2(point.z, -point.y)
+	return Vector2(point.x, -point.y)
 
 
 func _build_props() -> void:
@@ -1163,6 +1247,7 @@ func _add_lamp(parent: Node3D, lamp_name: String, data: Dictionary) -> void:
 	light.position = Vector3(0.0, 2.25, 0.0)
 	lamp.add_child(light)
 	_lamps.append(light)
+	_lamp_positions.append(Vector3(post.x, 0.0, post.z))
 
 
 func _build_target_and_extraction() -> void:
@@ -1288,6 +1373,8 @@ func _spawn_enemies() -> void:
 		var start_yaw: float = float(spawn_data.get("yaw_degrees", 0.0))
 		var patrol: Array = spawn_data["patrol_points"]
 		enemy.call("configure", start_pos, start_yaw, patrol, player)
+		if enemy.has_method("set_vision_phase_offset"):
+			enemy.call("set_vision_phase_offset", float(i) * EnemyCfg.VISION_PHASE_STEP)
 		if enemy.has_signal("captured_player"):
 			enemy.connect("captured_player", _on_enemy_captured)
 		if enemy.has_signal("state_changed"):
@@ -1335,9 +1422,10 @@ func _get_textured_material(
 	texture: Texture2D,
 	metallic: float,
 	uv_scale: float,
-	disable_receive_shadows: bool
+	disable_receive_shadows: bool,
+	triplanar: bool = true
 ) -> StandardMaterial3D:
-	var key := "%s_%s_%s_%s_%s_%s_%s" % [
+	var key := "%s_%s_%s_%s_%s_%s_%s_%s" % [
 		prefix,
 		color.to_html(true),
 		str(roughness),
@@ -1345,6 +1433,7 @@ func _get_textured_material(
 		str(metallic),
 		str(uv_scale),
 		str(disable_receive_shadows),
+		str(triplanar),
 	]
 	if _textured_materials.has(key):
 		return _textured_materials[key] as StandardMaterial3D
@@ -1353,9 +1442,12 @@ func _get_textured_material(
 	material.albedo_texture = texture
 	material.roughness = roughness
 	material.metallic = metallic
-	material.uv1_triplanar = true
-	material.uv1_world_triplanar = true
-	material.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+	material.uv1_triplanar = triplanar
+	material.uv1_world_triplanar = triplanar
+	if triplanar:
+		material.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+	else:
+		material.uv1_scale = Vector3(uv_scale, uv_scale, 1.0)
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	material.disable_receive_shadows = disable_receive_shadows
 	_textured_materials[key] = material

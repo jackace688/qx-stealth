@@ -31,7 +31,7 @@ const SUN_COLOR := Color(1.0, 0.96, 0.90, 1.0)
 const SUN_ENERGY := 0.95
 const SUN_ROTATION_DEGREES := Vector3(-54.0, -36.0, 0.0)
 ## 方向光只用一个正交阴影分片（2 分片会多一次阴影渲染），并加大偏移避免墙面 self-shadow 斑点。
-const SUN_SHADOW_MAX_DISTANCE := 60.0
+const SUN_SHADOW_MAX_DISTANCE := 42.0
 const SUN_SHADOW_SPLIT_1 := 0.1
 const SUN_SHADOW_BIAS := 0.2
 const SUN_SHADOW_NORMAL_BIAS := 4.0
@@ -49,6 +49,11 @@ const GLOW_INTENSITY := 0.7
 const GLOW_STRENGTH := 1.0
 const GLOW_BLOOM := 0.10
 const GLOW_HDR_THRESHOLD := 0.85
+const LAMP_MAX_VISIBLE_HIGH := 3
+const LAMP_MAX_VISIBLE_LOW := 2
+const LAMP_ACTIVE_DISTANCE_HIGH := 26.0
+const LAMP_ACTIVE_DISTANCE_LOW := 18.0
+const LAMP_CULL_INTERVAL := 0.25
 
 const TARGET_INFO := {
 	"name": "情报芯片",

@@ -103,16 +103,6 @@ func _build_visual() -> void:
 	label.position = Vector3(0.0, 1.15, 0.0)
 	add_child(label)
 
-	var light := OmniLight3D.new()
-	light.name = "Light"
-	light.light_color = color
-	light.light_energy = 0.9
-	light.omni_range = 3.0
-	light.omni_attenuation = 1.2
-	light.shadow_enabled = false
-	light.position = Vector3(0.0, 0.8, 0.0)
-	add_child(light)
-
 
 func _make_emissive_material(color: Color, energy: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
