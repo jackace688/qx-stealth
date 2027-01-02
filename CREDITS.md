@@ -48,13 +48,13 @@
 
 - 文件：`assets/textures/floor_tiles.png`、`wall_panel.png`、`wall_top.png`、`crate_wood.png`、`metal_drum.png`、`metal_door.png`
 - 生成：`tools/generate_textures.py`（Python + NumPy + Pillow，固定随机种子，正弦/噪声程序化生成）
-- 用途：地面板线/污渍、墙面金属板缝与铆钉、墙顶压纹、木箱木板与钉头、油桶拉丝与锈迹、躲藏柜柜门横档。
+- 用途（2027-01-02 第二轮按用户参考图重做）：`floor_tiles.png` 深蓝灰石板 2×2 板缝与磨损，用于所有地面；`wall_panel.png` 暖灰石砌错缝大块与风化纹理，用于墙体石材面；`wall_top.png` 浅色石质压顶/顶面纹理，用于墙顶与压顶带；`crate_wood.png` 暖棕横向木板与钉头，用于木箱/木色掩体；`metal_drum.png` 拉丝钢与锈迹，用于油桶、柜体与把手；`metal_door.png` 双开钢门/横档/铆钉，用于躲藏柜柜门。
 
 ### Blender 环境模型（GLB）
 
 - 文件：`assets/models/environment/crate.glb`、`barrel.glb`、`beveled_beam.glb`
 - 生成：`tools/blender/build_environment_kit.py`（Blender 5.3.1 无界面脚本；倒角、木箱板条/垫木/横档、油桶箍/肋环、倒角梁单元立方体）
-- 用途：木箱/木箱掩体、金属油桶、带倒角的屏障/立柱/门框门柱与门楣；碰撞体仍由 Godot 侧按关卡/生成器尺寸创建。
+- 用途：木箱/木箱掩体、金属油桶、带倒角的屏障/立柱；碰撞体仍由 Godot 侧按关卡/生成器尺寸创建。门洞/门楣自 2027-01-02 第二轮起不再使用独立门框模型，而是直接并入 `scripts/game/training_yard.gd` 的 3D 合并墙体网格，保证墙顶、门楣与门洞侧壁无缝且无共面闪烁。
 
 ## 音效 / 音乐
 
