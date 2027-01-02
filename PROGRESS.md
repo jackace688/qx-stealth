@@ -27,7 +27,7 @@
   - `godot --headless --path . --quit-after 5 res://scenes/main.tscn` 退出码 0；`godot --headless --fixed-fps 60 --path . --quit-after 5 res://scenes/game/training_yard.tscn -- --seed=12345` 退出码 0。
   - Web 导出退出码 0：9 个文件合计 36,890,725 B（`index.html` 307,723 B、`index.pck` 4,238,456 B、`index.wasm` 32,012,415 B、`index.js` 282,807 B）；`GODOT_THREADS_ENABLED=false`。
   - 本地 Chrome 打开主菜单动态背景与随机大地图，截图确认墙体/地面/木箱/油桶/门框/躲藏柜已换用新贴图与模型（截图 `build/kit-menu.png`、`build/kit-random.png`，不入库）；未做自动试玩与性能复测。
-- 提交与部署：提交 `0.5: 模型与贴图升级第一批`（补记见下一次文档更新）；待用户试玩验收。
+- 提交与部署：提交 `d53ea9e`「0.5: 模型与贴图升级第一批（原创贴图/Blender木箱油桶/墙体地面材质）」已推送 `main`；GitHub Actions 运行 `53235542812` 的 build 与 deploy 全部 success，线上正式入口 `https://ikun-god.ccwu.cc/`（如仍见旧版可加 `?v=05` 或强制刷新）。待用户试玩验收。
 
 ### 2027-01-02 0.4 后续：主菜单动态背景（方案 A）+ 难度方案 2（加地雷/加敌人）
 
