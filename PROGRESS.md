@@ -4,13 +4,32 @@
 
 ## 当前状态
 
-- 当前版本：**0.3 通缉星级（先 3 星）**（在 0.2/0.2R 基础上新增通缉星级、升星、脱离视线倒计时消星、躲藏加速、2★/3★ 共享搜索；并针对用户反馈完成随机地图闪烁与卡顿优化；已提交推送并导出 Web，等待用户试玩验收）
+- 当前版本：**0.3 通缉星级（先 3 星）**（在 0.2/0.2R 基础上新增通缉星级、升星、脱离视线倒计时消星、躲藏加速、2★/3★ 共享搜索；并根据 2027-01-02 用户反馈修复随机地图门楣/墙面共面接缝闪烁、进一步优化 Web 卡顿；待用户试玩验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
 - 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（本轮实现；详细记录见下方 0.3 段）
 - 下一步：用户试玩 0.3（含最新闪烁/性能修复）并反馈问题；0.4 道具与武器、0.5 打磨（含难度分级、模型贴图、5 星大规模追捕扩展）按 ROADMAP 待开发，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-02 0.3 后续修复：随机地图门楣接缝闪烁 + Web 卡顿优化（用户反馈）
+
+- 用户反馈（含截图）：闪烁不在墙角，而在“深色横梁（门楣）与墙面连接处”；PC 与手机都会偶尔卡顿，要求从代码层排查优化；本轮获得实测许可。
+- 闪烁根因与修复：
+  - 根因：随机地图门洞宽 3 米，门框按整宽生成；墙体合并网格中的垂直墙会伸入门洞边缘线约半个墙厚（0.25 米），其顶面与门楣顶面同在高度 2.6 米并在门洞两侧形成共面重叠，产生斜纹闪烁。
+  - `scripts/game/training_yard.gd`：新增 `_wall_list_to_rects()`、`_get_doorway_clear_segments()`；`_add_doorway(parent, name, data, span_start, span_end)` 只按净空段生成门柱与门楣；随机地图的净空段按 `_expand_wall_rects_for_corners()` 扩张后的墙矩形计算，手工关卡用完整跨度；`_build_walls()` 为随机地图计算 `generated_wall_rects`。
+  - 验证：`build/check_door_frames.gd` 对种子 1–60 检查，结果 `overlaps=0, frames=1347, blocked_doors=0`；本地浏览器截图 `build/fix3-random.png`、`build/fix3-door-zoom.png` 可见门楣与墙体接缝无重叠闪烁。
+- 卡顿优化（代码层）：
+  - `scripts/enemy/enemy.gd`：视野扇面改为预分配 `ArrayMesh` + `surface_update_vertex_region()` 原地更新（不再每 0.18 秒 `clear_surfaces()` + `add_surface_from_arrays()`）；复用 `PhysicsRayQueryParameters3D`（`_sight_query` / `_vision_query` 与 exclude 数组），不再每帧、每射线创建；调试射线只在 `debug_visible` 时重建；`configure()` 重置查询与视锥材质缓存。
+  - `scripts/core/alert_manager.gd`：移除每物理帧创建临时 `seen_ids` 字典；`_get_valid_enemies()` 在无失效敌人时不重建数组；`unregister_enemy()` 同步清理 `_enemy_was_chasing`。
+  - `scripts/ui/hud.gd`：缓存触屏能力 `_touch_supported`；通缉面板只在星级/文本/颜色/显隐变化时更新 Label 与主题颜色；保留 10Hz 刷新节流和按需文本刷新。
+  - `project.godot`：新增 `application/run/max_fps=60`（原生稳定 60 帧；Web 端浏览器按自身 VSync 调度，不保证该上限生效）。
+- 实测结果：
+  - 原生 Godot 4.8 / RTX 4060 / Compatibility：`build/native_stats.gd` 随机地图固定 60 帧下 frames=361、avg=16.67ms、p95=17.00ms、p99=18.06ms、max=20.15ms；draw_calls=110、primitives=16127、objects=201、nodes=294，说明场景本身开销不高，原生可稳定 60 帧。
+  - 硬件加速无头 Chrome（ANGLE/D3D11 RTX 4060）随机地图 12 秒：avg≈9.7ms、p50=5ms、p95=25.1ms、p99=85ms，仍有少量浏览器侧帧间隔尖峰。对照实验：禁用视野刷新、低画质、甚至无敌人时仍有尖峰；10 秒 `PerformanceObserver('longtask')` 仅 2 次（52ms、82ms），而 rAF 间隔 >25ms 有 40 次，说明多数尖峰不是游戏主线程长任务造成，怀疑是测试环境浏览器/GPU 调度（无 VSync）影响，手机真机需用户实测确认。
+  - 优化前后同环境随机地图高画质（无头硬件 Chrome，10 秒→12 秒）：平均帧间隔约 15.95ms → 9.7ms（禁用视野扇面时对照 ≈9.67ms），视野/查询/HUD 优化已消除主要代码热点。
+  - 导入 `--import` exit 0、无界面启动 exit 0、Web 导出 exit 0；`build/web` 10 个文件合计 35,491,244 B，`GODOT_THREADS_ENABLED=false`。
+- 验证约定：按用户要求不自跑冒烟测试；本轮仅做必要导入/导出与一次实测。`build/` 下临时测量脚本与截图不入库；Blender 5.3.1 已确认可用但本次根因是共面几何重叠，不需要更换材质模型。
 
 ### 2027-01-01 0.3 后续修复：随机地图残留闪烁 + 卡顿优化（用户反馈）
 

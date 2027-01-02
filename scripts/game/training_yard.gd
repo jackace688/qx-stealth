@@ -507,12 +507,18 @@ func _build_walls() -> void:
 	var outer_walls: Array = _level.get("outer_walls", Cfg.OUTER_WALLS)
 	var inner_walls: Array = _level.get("inner_walls", [])
 	var doorways: Array = _level.get("doorways", [])
-	if bool(_level.get("generated", false)):
+	var generated: bool = bool(_level.get("generated", false))
+	var generated_wall_rects: Array = []
+	if generated:
 		# 随机地图：内外墙同高同厚同色，合并为一组连续网格，接墙处不会错台或重叠。
 		var combined_walls: Array = []
 		combined_walls.append_array(outer_walls)
 		combined_walls.append_array(inner_walls)
 		_build_merged_walls(walls, "GeneratedWalls", combined_walls, Cfg.INNER_WALL_COLOR, true, doorways)
+		if not doorways.is_empty():
+			# 门洞净开口必须按“扩张后的墙矩形”计算：垂直墙本身会伸进门洞边缘线
+			# （约为半个墙厚），门框若按完整 3 米宽生成，其顶面与墙顶面共面重叠会闪烁。
+			generated_wall_rects = _expand_wall_rects_for_corners(_wall_list_to_rects(combined_walls), doorways)
 	else:
 		_build_merged_walls(walls, "OuterWalls", outer_walls, Cfg.OUTER_WALL_COLOR, true, doorways)
 		_build_merged_walls(walls, "InnerWalls", inner_walls, Cfg.INNER_WALL_COLOR, false, doorways)
@@ -520,8 +526,81 @@ func _build_walls() -> void:
 		var doorway_root := Node3D.new()
 		doorway_root.name = "Doorways"
 		add_child(doorway_root)
-		for i in doorways.size():
-			_add_doorway(doorway_root, "Doorway_%d" % i, doorways[i])
+		for i in range(doorways.size()):
+			var doorway: Dictionary = doorways[i]
+			if generated:
+				var segments: Array = _get_doorway_clear_segments(doorway, generated_wall_rects)
+				for segment_index in range(segments.size()):
+					var segment: Vector2 = segments[segment_index]
+					_add_doorway(doorway_root, "Doorway_%d_%d" % [i, segment_index], doorway, segment.x, segment.y)
+			else:
+				var door_pos: Vector3 = doorway.get("pos", Vector3.ZERO)
+				var door_axis: String = String(doorway.get("axis", "x"))
+				var door_width: float = float(doorway.get("width", MapSpec.CELL_SIZE))
+				var center_along: float = door_pos.x if door_axis == "x" else door_pos.z
+				_add_doorway(doorway_root, "Doorway_%d" % i, doorway, center_along - door_width * 0.5, center_along + door_width * 0.5)
+
+
+func _wall_list_to_rects(wall_list: Array) -> Array:
+	var rects: Array = []
+	for wall_v in wall_list:
+		var wall: Dictionary = wall_v
+		var center: Vector3 = wall["pos"]
+		var wall_size: Vector3 = wall["size"]
+		rects.append({
+			"x0": center.x - wall_size.x * 0.5,
+			"x1": center.x + wall_size.x * 0.5,
+			"z0": center.z - wall_size.z * 0.5,
+			"z1": center.z + wall_size.z * 0.5,
+		})
+	return rects
+
+
+## 计算门洞沿自身轴线方向的净开口（世界坐标区间数组）。
+## 门洞所在的墙线带上可能压着垂直延伸过来的墙段（伸进开口约半个墙厚），
+## 门框必须避开这些墙段，否则门楣/门柱顶面与墙顶面共面重叠会产生闪烁。
+func _get_doorway_clear_segments(doorway: Dictionary, expanded_rects: Array) -> Array:
+	var segments: Array = []
+	var pos: Vector3 = doorway.get("pos", Vector3.ZERO)
+	var axis: String = String(doorway.get("axis", "x"))
+	var width: float = float(doorway.get("width", MapSpec.CELL_SIZE))
+	var half_width: float = width * 0.5
+	var half_thickness: float = MapSpec.WALL_INTERIOR_THICKNESS * 0.5
+	var along_center: float = pos.x if axis == "x" else pos.z
+	var start: float = along_center - half_width
+	var end: float = along_center + half_width
+	var blockers: Array[Vector2] = []
+	for rect_v in expanded_rects:
+		var rect: Dictionary = rect_v
+		var rx0: float = float(rect["x0"])
+		var rx1: float = float(rect["x1"])
+		var rz0: float = float(rect["z0"])
+		var rz1: float = float(rect["z1"])
+		var block_start: float
+		var block_end: float
+		if axis == "x":
+			if rz1 <= pos.z - half_thickness + 0.001 or rz0 >= pos.z + half_thickness - 0.001:
+				continue
+			block_start = maxf(start, rx0)
+			block_end = minf(end, rx1)
+		else:
+			if rx1 <= pos.x - half_thickness + 0.001 or rx0 >= pos.x + half_thickness - 0.001:
+				continue
+			block_start = maxf(start, rz0)
+			block_end = minf(end, rz1)
+		if block_end - block_start > 0.001:
+			blockers.append(Vector2(block_start, block_end))
+	blockers.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var cursor: float = start
+	for blocker in blockers:
+		if blocker.x > cursor + 0.05:
+			segments.append(Vector2(cursor, minf(blocker.x, end)))
+		cursor = maxf(cursor, blocker.y)
+		if cursor >= end:
+			break
+	if cursor < end - 0.05:
+		segments.append(Vector2(cursor, end))
+	return segments
 
 
 func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, color: Color, outer: bool, doorways: Array = []) -> void:
@@ -748,16 +827,22 @@ func _append_mesh_quad(vertices: Array[Vector3], normals: Array[Vector3], p0: Ve
 		normals.append(normal)
 
 
-func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> void:
-	var doorway := Node3D.new()
-	doorway.name = doorway_name
+func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary, span_start: float, span_end: float) -> void:
 	var pos: Vector3 = data.get("pos", Vector3.ZERO)
-	doorway.position = Vector3(pos.x, 0.0, pos.z)
-	parent.add_child(doorway)
 	var axis: String = String(data.get("axis", "x"))
-	var width: float = float(data.get("width", MapSpec.CELL_SIZE))
 	var thickness: float = MapSpec.WALL_INTERIOR_THICKNESS
 	var height: float = MapSpec.WALL_INTERIOR_HEIGHT
+	var world_center: float = pos.x if axis == "x" else pos.z
+	var local_start: float = span_start - world_center
+	var local_end: float = span_end - world_center
+	var length: float = local_end - local_start
+	if length < 0.35:
+		return
+	var doorway := Node3D.new()
+	doorway.name = doorway_name
+	doorway.position = Vector3(pos.x, 0.0, pos.z)
+	parent.add_child(doorway)
+	var center_along: float = (local_start + local_end) * 0.5
 	var frame_material := _get_wall_material(MapSpec.DOOR_FRAME_COLOR, 0.85)
 	var post_height: float = minf(2.0, height)
 	var post_size := Vector3(0.24, post_height, thickness) if axis == "x" else Vector3(thickness, post_height, 0.24)
@@ -768,10 +853,11 @@ func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> voi
 		post_mesh.size = post_size
 		post.mesh = post_mesh
 		post.material_override = frame_material
+		var post_along: float = center_along + side * (length * 0.5 - 0.12)
 		if axis == "x":
-			post.position = Vector3(side * (width * 0.5 - 0.12), post_height * 0.5, 0.0)
+			post.position = Vector3(post_along, post_height * 0.5, 0.0)
 		else:
-			post.position = Vector3(0.0, post_height * 0.5, side * (width * 0.5 - 0.12))
+			post.position = Vector3(0.0, post_height * 0.5, post_along)
 		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		doorway.add_child(post)
 	var lintel := MeshInstance3D.new()
@@ -779,12 +865,13 @@ func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary) -> voi
 	var lintel_mesh := BoxMesh.new()
 	var lintel_height: float = maxf(height - post_height, 0.05)
 	if axis == "x":
-		lintel_mesh.size = Vector3(width, lintel_height, thickness)
+		lintel_mesh.size = Vector3(length, lintel_height, thickness)
+		lintel.position = Vector3(center_along, post_height + lintel_height * 0.5, 0.0)
 	else:
-		lintel_mesh.size = Vector3(thickness, lintel_height, width)
+		lintel_mesh.size = Vector3(thickness, lintel_height, length)
+		lintel.position = Vector3(0.0, post_height + lintel_height * 0.5, center_along)
 	lintel.mesh = lintel_mesh
 	lintel.material_override = frame_material
-	lintel.position = Vector3(0.0, post_height + lintel_height * 0.5, 0.0)
 	lintel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	doorway.add_child(lintel)
 

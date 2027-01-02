@@ -54,6 +54,11 @@ var _current_anim := ""
 var _vision_timer := 0.0
 var _vision_mesh: MeshInstance3D = null
 var _vision_array_mesh: ArrayMesh = null
+var _vision_material: StandardMaterial3D = null
+var _vision_vertices: PackedVector3Array = PackedVector3Array()
+var _vision_vertex_count := 0
+var _vision_surface_ready := false
+var _vision_last_color := Color(0.0, 0.0, 0.0, -1.0)
 var _debug_ray_mesh: MeshInstance3D = null
 var _debug_immediate: ImmediateMesh = null
 var _debug_ray_material: StandardMaterial3D = null
@@ -65,6 +70,10 @@ var _last_vision_state := -1
 var _force_vision_refresh := true
 var _ui_last_state := -1
 var _ui_last_alert := -1.0
+var _sight_query: PhysicsRayQueryParameters3D = null
+var _sight_exclude: Array[RID] = []
+var _vision_query: PhysicsRayQueryParameters3D = null
+var _vision_exclude: Array[RID] = []
 
 var _alert_ui: Node3D = null
 var _alert_bar_fill: MeshInstance3D = null
@@ -193,16 +202,40 @@ func _setup_vision_mesh() -> void:
 	_vision_mesh.top_level = true
 	_vision_mesh.transform = Transform3D.IDENTITY
 	_vision_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 顶点位置会随敌人移动更新，固定一个覆盖地图范围的包围盒，避免被错误剔除。
+	_vision_mesh.custom_aabb = AABB(Vector3(-120.0, -5.0, -120.0), Vector3(240.0, 20.0, 240.0))
 	_vision_array_mesh = ArrayMesh.new()
 	_vision_mesh.mesh = _vision_array_mesh
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.vertex_color_use_as_albedo = true
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.disable_receive_shadows = true
-	_vision_mesh.material_override = material
+	_vision_material = StandardMaterial3D.new()
+	_vision_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_vision_material.vertex_color_use_as_albedo = true
+	_vision_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_vision_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_vision_material.disable_receive_shadows = true
+	_vision_material.albedo_color = Cfg.VISION_COLOR_PATROL
+	_vision_mesh.material_override = _vision_material
 	add_child(_vision_mesh)
+	# 视野扇形网格只创建一次：之后每帧只原地更新顶点位置，
+	# 不再频繁 clear_surfaces()/add_surface_from_arrays() 重建 GPU 缓冲（WebGL 下会造成周期性卡顿）。
+	var ray_count: int = Cfg.VISION_RAYS
+	_vision_vertex_count = ray_count * 3
+	var vertices := PackedVector3Array()
+	vertices.resize(_vision_vertex_count)
+	var colors := PackedColorArray()
+	colors.resize(_vision_vertex_count)
+	var edge_alpha: float = Cfg.VISION_EDGE_ALPHA_FACTOR
+	for i in range(ray_count):
+		var base: int = i * 3
+		colors[base] = Color(1.0, 1.0, 1.0, 1.0)
+		colors[base + 1] = Color(1.0, 1.0, 1.0, edge_alpha)
+		colors[base + 2] = Color(1.0, 1.0, 1.0, edge_alpha)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colors
+	_vision_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_vision_vertices = vertices
+	_vision_surface_ready = true
 
 
 func _setup_debug_rays() -> void:
@@ -321,11 +354,16 @@ func _check_vision() -> bool:
 	if space == null:
 		_vision_status = "可见"
 		return true
-	var exclude: Array[RID] = [get_rid()]
-	if Cfg.VIEW_EXCLUDE_PLAYER and player is CollisionObject3D:
-		exclude.append((player as CollisionObject3D).get_rid())
-	var query := PhysicsRayQueryParameters3D.create(eye, target, Cfg.VIEW_COLLISION_MASK, exclude)
-	var hit: Dictionary = space.intersect_ray(query)
+	if _sight_query == null:
+		_sight_exclude = [get_rid()]
+		if Cfg.VIEW_EXCLUDE_PLAYER and player is CollisionObject3D:
+			_sight_exclude.append((player as CollisionObject3D).get_rid())
+		_sight_query = PhysicsRayQueryParameters3D.new()
+		_sight_query.collision_mask = Cfg.VIEW_COLLISION_MASK
+		_sight_query.exclude = _sight_exclude
+	_sight_query.from = eye
+	_sight_query.to = target
+	var hit: Dictionary = space.intersect_ray(_sight_query)
 	if hit.is_empty():
 		_vision_status = "可见"
 		return true
@@ -732,9 +770,13 @@ func _rebuild_vision_visuals() -> void:
 	var center := Vector3(global_position.x, Cfg.VISION_PLANE_HEIGHT, global_position.z)
 	var eye := global_position + Vector3(0.0, Cfg.VIEW_EYE_HEIGHT, 0.0)
 	var half_angle: float = deg_to_rad(Cfg.VIEW_HALF_ANGLE_DEGREES)
-	var exclude: Array[RID] = [get_rid()]
-	if Cfg.VIEW_EXCLUDE_PLAYER and player != null and is_instance_valid(player) and player is CollisionObject3D:
-		exclude.append((player as CollisionObject3D).get_rid())
+	if _vision_query == null:
+		_vision_exclude = [get_rid()]
+		if Cfg.VIEW_EXCLUDE_PLAYER and player != null and is_instance_valid(player) and player is CollisionObject3D:
+			_vision_exclude.append((player as CollisionObject3D).get_rid())
+		_vision_query = PhysicsRayQueryParameters3D.new()
+		_vision_query.collision_mask = Cfg.VIEW_COLLISION_MASK
+		_vision_query.exclude = _vision_exclude
 
 	var ray_count: int = Cfg.VISION_RAYS
 	var points: PackedVector3Array = PackedVector3Array()
@@ -746,8 +788,9 @@ func _rebuild_vision_visuals() -> void:
 		var full_end := Vector3(center.x + dir.x * Cfg.VIEW_DISTANCE, Cfg.VISION_PLANE_HEIGHT, center.z + dir.z * Cfg.VIEW_DISTANCE)
 		var end := full_end
 		if space != null:
-			var query := PhysicsRayQueryParameters3D.create(eye, full_end, Cfg.VIEW_COLLISION_MASK, exclude)
-			var hit: Dictionary = space.intersect_ray(query)
+			_vision_query.from = eye
+			_vision_query.to = full_end
+			var hit: Dictionary = space.intersect_ray(_vision_query)
 			if not hit.is_empty():
 				var hit_pos: Vector3 = hit["position"]
 				var dx: float = hit_pos.x - center.x
@@ -757,25 +800,18 @@ func _rebuild_vision_visuals() -> void:
 		points.append(end)
 		_vision_ray_ends.append(end)
 
-	var base_color := _get_vision_color()
-	var center_color := Color(base_color.r, base_color.g, base_color.b, base_color.a)
-	var edge_color := Color(base_color.r, base_color.g, base_color.b, base_color.a * Cfg.VISION_EDGE_ALPHA_FACTOR)
-	var vertices: PackedVector3Array = PackedVector3Array()
-	var colors: PackedColorArray = PackedColorArray()
+	if not _vision_surface_ready or _vision_vertices.size() != _vision_vertex_count:
+		return
 	for i in range(ray_count):
-		vertices.append(center)
-		vertices.append(points[i])
-		vertices.append(points[i + 1])
-		colors.append(center_color)
-		colors.append(edge_color)
-		colors.append(edge_color)
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_COLOR] = colors
-	_vision_array_mesh.clear_surfaces()
-	if not vertices.is_empty():
-		_vision_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var base: int = i * 3
+		_vision_vertices[base] = center
+		_vision_vertices[base + 1] = points[i]
+		_vision_vertices[base + 2] = points[i + 1]
+	var base_color := _get_vision_color()
+	if _vision_material != null and base_color != _vision_last_color:
+		_vision_last_color = base_color
+		_vision_material.albedo_color = base_color
+	_vision_array_mesh.surface_update_vertex_region(0, 0, _vision_vertices.to_byte_array())
 	if debug_visible:
 		_rebuild_debug_rays(eye)
 
@@ -869,6 +905,8 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 	_cabinet_inspect_timer = 0.0
 	capture_progress_changed.emit(0.0)
 	_can_see_player = false
+	_sight_query = null
+	_vision_query = null
 	_vision_status = "无目标"
 	if not _patrol_points.is_empty():
 		var first: Vector3 = _patrol_points[0]

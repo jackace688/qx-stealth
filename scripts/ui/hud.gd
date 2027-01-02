@@ -65,10 +65,16 @@ var _touch_layer_shown := false
 var _wanted_blink_timer := 0.0
 var _wanted_blink_on := true
 var _ui_refresh_timer := 0.0
+var _touch_supported := false
+var _wanted_last_level := -1
+var _wanted_last_timer_text := ""
+var _wanted_last_star_color := Color(0, 0, 0, 0)
+var _wanted_last_timer_color := Color(0, 0, 0, 0)
 
 
 func _ready() -> void:
 	layer = 10
+	_touch_supported = DisplayServer.is_touchscreen_available()
 	_font = load(FONT_PATH) as Font
 	if _font == null:
 		push_error("HUD 字体加载失败：" + FONT_PATH)
@@ -329,30 +335,49 @@ func _update_wanted_ui(delta: float) -> void:
 		return
 	var level := AlertManager.get_wanted_level()
 	if level <= 0:
-		_wanted_panel.visible = false
+		if _wanted_panel.visible:
+			_wanted_panel.visible = false
+		_wanted_last_level = -1
+		_wanted_last_timer_text = ""
+		_wanted_last_star_color = Color(0, 0, 0, 0)
+		_wanted_last_timer_color = Color(0, 0, 0, 0)
 		_wanted_blink_timer = 0.0
 		_wanted_blink_on = true
 		return
-	_wanted_panel.visible = true
+	if not _wanted_panel.visible:
+		_wanted_panel.visible = true
 	var stars := ""
 	for i in range(WantedCfg.MAX_STARS):
 		stars += WantedCfg.STAR_FULL if i < level else WantedCfg.STAR_EMPTY
-	_wanted_stars_label.text = stars
+	if level != _wanted_last_level or _wanted_stars_label.text != stars:
+		_wanted_last_level = level
+		_wanted_stars_label.text = stars
+	var star_color: Color
+	var timer_text: String
+	var timer_color: Color
 	if AlertManager.is_wanted_countdown_active():
 		_wanted_blink_timer += delta
 		if _wanted_blink_timer >= WantedCfg.BLINK_INTERVAL:
 			_wanted_blink_timer -= WantedCfg.BLINK_INTERVAL
 			_wanted_blink_on = not _wanted_blink_on
-		var star_color: Color = WantedCfg.COLOR_STAR_COUNTDOWN if _wanted_blink_on else WantedCfg.COLOR_STAR_COUNTDOWN_DIM
-		_wanted_stars_label.add_theme_color_override("font_color", star_color)
-		_wanted_timer_label.text = "%.1f 秒" % maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
-		_wanted_timer_label.add_theme_color_override("font_color", WantedCfg.COLOR_COUNTDOWN_TEXT)
+		star_color = WantedCfg.COLOR_STAR_COUNTDOWN if _wanted_blink_on else WantedCfg.COLOR_STAR_COUNTDOWN_DIM
+		timer_text = "%.1f 秒" % maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
+		timer_color = WantedCfg.COLOR_COUNTDOWN_TEXT
 	else:
 		_wanted_blink_timer = 0.0
 		_wanted_blink_on = true
-		_wanted_stars_label.add_theme_color_override("font_color", WantedCfg.COLOR_STAR)
-		_wanted_timer_label.text = "追捕中"
-		_wanted_timer_label.add_theme_color_override("font_color", WantedCfg.COLOR_STAR)
+		star_color = WantedCfg.COLOR_STAR
+		timer_text = "追捕中"
+		timer_color = WantedCfg.COLOR_STAR
+	if star_color != _wanted_last_star_color:
+		_wanted_last_star_color = star_color
+		_wanted_stars_label.add_theme_color_override("font_color", star_color)
+	if timer_text != _wanted_last_timer_text:
+		_wanted_last_timer_text = timer_text
+		_wanted_timer_label.text = timer_text
+	if timer_color != _wanted_last_timer_color:
+		_wanted_last_timer_color = timer_color
+		_wanted_timer_label.add_theme_color_override("font_color", timer_color)
 
 
 func _update_touch_buttons() -> void:
@@ -382,7 +407,7 @@ func _update_touch_buttons() -> void:
 
 
 func _auto_touch_enabled() -> bool:
-	return DisplayServer.is_touchscreen_available()
+	return _touch_supported
 
 
 func _touch_should_show() -> bool:

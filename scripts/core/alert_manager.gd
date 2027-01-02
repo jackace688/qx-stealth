@@ -32,6 +32,8 @@ func register_enemy(enemy: Node) -> void:
 
 func unregister_enemy(enemy: Node) -> void:
 	_enemies.erase(enemy)
+	if enemy != null:
+		_enemy_was_chasing.erase(enemy.get_instance_id())
 
 
 func clear() -> void:
@@ -72,13 +74,15 @@ func get_discovered_count() -> int:
 
 
 func _get_valid_enemies() -> Array:
-	var alive: Array = []
 	for enemy in _enemies:
-		if is_instance_valid(enemy) and not enemy.is_queued_for_deletion():
-			alive.append(enemy)
-	if alive.size() != _enemies.size():
-		_enemies = alive
-	return alive
+		if not is_instance_valid(enemy) or enemy.is_queued_for_deletion():
+			var alive: Array = []
+			for candidate in _enemies:
+				if is_instance_valid(candidate) and not candidate.is_queued_for_deletion():
+					alive.append(candidate)
+			_enemies = alive
+			break
+	return _enemies
 
 
 # ---------------- 0.3 通缉星级 ----------------
@@ -89,10 +93,8 @@ func update_wanted(delta: float, player_node: Node) -> void:
 	var any_seeing := false
 	var any_chasing := false
 	var newly_chasing := false
-	var seen_ids := {}
 	for enemy in valid:
 		var id: int = enemy.get_instance_id()
-		seen_ids[id] = true
 		var seeing := bool(enemy.call("can_see_player")) if enemy.has_method("can_see_player") else false
 		var chasing := bool(enemy.call("is_chasing")) if enemy.has_method("is_chasing") else false
 		if seeing:
@@ -103,9 +105,6 @@ func update_wanted(delta: float, player_node: Node) -> void:
 		if chasing and not was_chasing:
 			newly_chasing = true
 		_enemy_was_chasing[id] = chasing
-	for id in _enemy_was_chasing.keys():
-		if not seen_ids.has(id):
-			_enemy_was_chasing.erase(id)
 
 	var shared_moved := false
 	if any_seeing and player_node != null and is_instance_valid(player_node):
