@@ -17,6 +17,9 @@ var _blast_radius := HazardCfg.LANDMINE_BLAST_RADIUS
 var _player: Node3D
 var _led_material: StandardMaterial3D
 var _blink_on := false
+var _defusing := false
+var _defuse_elapsed := 0.0
+var _defuse_anchor := Vector3.ZERO
 
 
 func configure(data: Dictionary) -> void:
@@ -49,7 +52,7 @@ func _physics_process(delta: float) -> void:
 	_arm_delay -= delta
 	if _arm_delay > 0.0:
 		return
-	if _player != null and is_instance_valid(_player):
+	if not _defusing and _player != null and is_instance_valid(_player):
 		if _flat_distance(_player.global_position) <= _trigger_radius:
 			if not (_player.has_method("is_hidden") and bool(_player.call("is_hidden"))):
 				_detonate()
@@ -92,6 +95,53 @@ func get_blast_radius() -> float:
 	return _blast_radius
 
 
+func is_defusing() -> bool:
+	return _defusing
+
+
+func get_defuse_progress() -> float:
+	if not _defusing:
+		return 0.0
+	return clampf(_defuse_elapsed / maxf(HazardCfg.LANDMINE_DEFUSE_SECONDS, 0.01), 0.0, 1.0)
+
+
+func begin_defuse(anchor_position: Vector3) -> bool:
+	if _triggered or _defusing:
+		return false
+	_defusing = true
+	_defuse_elapsed = 0.0
+	_defuse_anchor = Vector3(anchor_position.x, 0.0, anchor_position.z)
+	return true
+
+
+func cancel_defuse() -> void:
+	_defusing = false
+	_defuse_elapsed = 0.0
+
+
+## 拆雷中：玩家移动/离开会打断，1 秒后完成并返回 "done"，由关卡移除本节点。
+func update_defuse(delta: float, player_position: Vector3) -> String:
+	if not _defusing:
+		return "idle"
+	if _triggered:
+		_defusing = false
+		return "cancel"
+	var anchor_diff := Vector2(player_position.x - _defuse_anchor.x, player_position.z - _defuse_anchor.z).length()
+	if anchor_diff > HazardCfg.LANDMINE_DEFUSE_ANCHOR_TOLERANCE or _flat_distance(player_position) > HazardCfg.LANDMINE_DEFUSE_CANCEL_DISTANCE:
+		cancel_defuse()
+		return "cancel"
+	_defuse_elapsed += delta
+	if _defuse_elapsed >= HazardCfg.LANDMINE_DEFUSE_SECONDS:
+		_defusing = false
+		_defuse_elapsed = 0.0
+		_triggered = true
+		set_physics_process(false)
+		set_process(false)
+		visible = false
+		return "done"
+	return "progress"
+
+
 func _flat_distance(point: Vector3) -> float:
 	var diff := Vector2(point.x - global_position.x, point.z - global_position.z)
 	return diff.length()
@@ -100,6 +150,7 @@ func _flat_distance(point: Vector3) -> float:
 func _detonate(cause: String = "landmine") -> void:
 	if _triggered:
 		return
+	_defusing = false
 	_triggered = true
 	set_physics_process(false)
 	set_process(false)

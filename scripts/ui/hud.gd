@@ -11,8 +11,7 @@ signal throw_requested
 signal next_level_requested
 signal taser_requested
 signal pistol_requested
-signal small_medkit_requested
-signal large_medkit_requested
+signal inventory_slot_requested(slot_index: int)
 
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 const JOYSTICK_SCRIPT := preload("res://scripts/ui/virtual_joystick.gd")
@@ -20,6 +19,7 @@ const PlayerScript := preload("res://scripts/player/player.gd")
 const Cfg := preload("res://config/movement_config.gd")
 const WantedCfg := preload("res://config/wanted_config.gd")
 const HealthCfg := preload("res://config/health_config.gd")
+const InventoryCfg := preload("res://config/inventory_config.gd")
 const HEART_FULL := preload("res://assets/ui/heart_full.png")
 const HEART_HALF := preload("res://assets/ui/heart_half.png")
 const HEART_EMPTY := preload("res://assets/ui/heart_empty.png")
@@ -48,8 +48,10 @@ var _interact_held := false
 var _throw_button: Button
 var _taser_button: Button
 var _pistol_button: Button
-var _medkit_small_button: Button
-var _medkit_large_button: Button
+var _inventory_panel: PanelContainer
+var _inventory_row: HBoxContainer
+var _inventory_slot_views: Array[Dictionary] = []
+var _inventory_icon_cache := {}
 var _hearts_row: HBoxContainer
 var _heart_icons: Array[TextureRect] = []
 var _search_panel: PanelContainer
@@ -136,6 +138,7 @@ func _process(delta: float) -> void:
 	_update_touch_buttons()
 	_update_stamina_ui()
 	_update_health_ui()
+	_update_inventory_ui()
 
 
 ## 由关卡根节点在场景就绪后调用。
@@ -495,22 +498,65 @@ func _update_health_ui() -> void:
 		return
 	if _player.has_method("get_health_halves"):
 		set_hearts(int(_player.call("get_health_halves")), int(_player.call("get_max_health_halves")))
-	if _medkit_small_button != null and _player.has_method("get_small_medkit_count"):
-		var small_count: int = int(_player.call("get_small_medkit_count"))
-		var small_text := "小药 %d" % small_count
-		if _medkit_small_button.text != small_text:
-			_medkit_small_button.text = small_text
-		var small_disabled: bool = _player.is_stunned() or small_count <= 0
-		if _medkit_small_button.disabled != small_disabled:
-			_medkit_small_button.disabled = small_disabled
-	if _medkit_large_button != null and _player.has_method("get_large_medkit_count"):
-		var large_count: int = int(_player.call("get_large_medkit_count"))
-		var large_text := "大药 %d" % large_count
-		if _medkit_large_button.text != large_text:
-			_medkit_large_button.text = large_text
-		var large_disabled: bool = _player.is_stunned() or large_count <= 0
-		if _medkit_large_button.disabled != large_disabled:
-			_medkit_large_button.disabled = large_disabled
+
+
+func _get_inventory_icon(item_id: String) -> Texture2D:
+	if _inventory_icon_cache.has(item_id):
+		return _inventory_icon_cache[item_id] as Texture2D
+	var path: String = InventoryCfg.get_item_icon_path(item_id)
+	var texture: Texture2D = null
+	if path != "" and ResourceLoader.exists(path):
+		texture = load(path) as Texture2D
+	_inventory_icon_cache[item_id] = texture
+	return texture
+
+
+func _update_inventory_ui() -> void:
+	if _player == null or not is_instance_valid(_player) or _inventory_slot_views.is_empty():
+		return
+	var slots: Array = []
+	if _player.has_method("get_inventory_slots"):
+		slots = _player.call("get_inventory_slots")
+	var stunned: bool = _player.is_stunned()
+	for i in range(_inventory_slot_views.size()):
+		var view: Dictionary = _inventory_slot_views[i]
+		var button: Button = view["button"]
+		var icon: TextureRect = view["icon"]
+		var count_label: Label = view["count"]
+		var filled: bool = i < slots.size()
+		var item_id: String = ""
+		var count: int = 0
+		if filled:
+			var slot: Dictionary = slots[i]
+			item_id = String(slot.get("id", ""))
+			count = int(slot.get("count", 0))
+		var texture: Texture2D = _get_inventory_icon(item_id) if filled else null
+		if icon.texture != texture:
+			icon.texture = texture
+		icon.visible = filled
+		var count_text: String = str(count) if filled else ""
+		if count_label.text != count_text:
+			count_label.text = count_text
+		var disabled: bool = not filled or stunned
+		if button.disabled != disabled:
+			button.disabled = disabled
+		var tooltip: String = "空背包格"
+		if filled:
+			var info: Dictionary = InventoryCfg.get_item(item_id)
+			tooltip = "%s：%s" % [String(info.get("name", item_id)), String(info.get("description", ""))]
+		if button.tooltip_text != tooltip:
+			button.tooltip_text = tooltip
+
+
+func get_inventory_panel() -> PanelContainer:
+	return _inventory_panel
+
+
+func get_inventory_slot_buttons() -> Array:
+	var result: Array = []
+	for view in _inventory_slot_views:
+		result.append(view["button"])
+	return result
 
 
 func set_hearts(health_half: int, max_half: int) -> void:
@@ -532,7 +578,7 @@ func get_heart_icons() -> Array:
 	return _heart_icons
 
 
-func set_search_progress(value: float) -> void:
+func set_search_progress(value: float, prefix: String = "搜索物资柜…") -> void:
 	if _search_panel == null:
 		return
 	var clamped := clampf(value, 0.0, 1.0)
@@ -543,19 +589,14 @@ func set_search_progress(value: float) -> void:
 		if _search_bar != null:
 			_search_bar.value = clamped * 100.0
 		if _search_label != null:
-			var text := "搜索物资柜… %d%%" % int(round(clamped * 100.0))
+			var text := "%s %d%%" % [prefix, int(round(clamped * 100.0))]
 			if _search_label.text != text:
 				_search_label.text = text
 
 
-func _on_small_medkit_pressed() -> void:
+func _on_inventory_slot_pressed(slot_index: int) -> void:
 	AudioManager.play_sfx("ui_click")
-	small_medkit_requested.emit()
-
-
-func _on_large_medkit_pressed() -> void:
-	AudioManager.play_sfx("ui_click")
-	large_medkit_requested.emit()
+	inventory_slot_requested.emit(slot_index)
 
 
 func _update_touch_buttons() -> void:
@@ -647,10 +688,8 @@ func _update_status_text() -> void:
 		weapon_line += "    （未拾取手枪）"
 	var health_halves := int(_player.call("get_health_halves")) if _player.has_method("get_health_halves") else HealthCfg.MAX_HEALTH_HALVES
 	var max_halves := int(_player.call("get_max_health_halves")) if _player.has_method("get_max_health_halves") else HealthCfg.MAX_HEALTH_HALVES
-	var small_meds := int(_player.call("get_small_medkit_count")) if _player.has_method("get_small_medkit_count") else 0
-	var large_meds := int(_player.call("get_large_medkit_count")) if _player.has_method("get_large_medkit_count") else 0
 	var healing_text := " · 恢复中" if (_player.has_method("is_healing") and bool(_player.call("is_healing"))) else ""
-	var new_text: String = "%s\n移动模式：%s    动作：%s    石子：%d\n体力：%d%%    %s\n生命：%s%s    药包：小 %d（3） 大 %d（4）\n噪音：%s\n敌人：%s\n目标：%s" % [
+	var new_text: String = "%s\n移动模式：%s    动作：%s    石子：%d\n体力：%d%%    %s\n生命：%s%s\n噪音：%s\n敌人：%s\n目标：%s" % [
 		_level_text,
 		mode_name,
 		_player.get_animation_state_name(),
@@ -659,8 +698,6 @@ func _update_status_text() -> void:
 		weapon_line,
 		"%d/%d 心" % [health_halves, max_halves],
 		healing_text,
-		small_meds,
-		large_meds,
 		_noise_text(_player.get_noise_radius()),
 		_enemy_status_text(),
 		_objective_text,
@@ -918,6 +955,7 @@ func _build_ui() -> void:
 	_status_label = _make_label("", 22, COLOR_TEXT)
 	status_box.add_child(_status_label)
 	top_bar.add_child(_status_panel)
+	_build_inventory_panel()
 
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1052,7 +1090,7 @@ func _build_ui() -> void:
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏/推车（点按粘手）    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    3 小药包    4 大药包    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏/拆雷/推车（点按粘手）    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    3 小药    4 大药    点击背包可用道具    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
 		18, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1115,17 +1153,7 @@ func _build_ui() -> void:
 	_pistol_button.pressed.connect(_on_pistol_pressed)
 	button_box.add_child(_pistol_button)
 
-	_medkit_small_button = _make_touch_command_button("小药 0")
-	_medkit_small_button.name = "SmallMedkitButton"
-	_medkit_small_button.pressed.connect(_on_small_medkit_pressed)
-	button_box.add_child(_medkit_small_button)
-
-	_medkit_large_button = _make_touch_command_button("大药 0")
-	_medkit_large_button.name = "LargeMedkitButton"
-	_medkit_large_button.pressed.connect(_on_large_medkit_pressed)
-	button_box.add_child(_medkit_large_button)
-
-	var touch_hint := _make_label("摇杆移动 · 右侧按钮操作", 20, COLOR_MUTED)
+	var touch_hint := _make_label("摇杆移动 · 右侧按钮操作 · 背包格可点击", 20, COLOR_MUTED)
 	touch_hint.name = "TouchHint"
 	touch_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	touch_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1260,6 +1288,87 @@ func _build_ui() -> void:
 	_screen_flash.visible = false
 	_root.add_child(_screen_flash)
 	_place(_screen_flash, 0.0, 0.0, 1.0, 1.0, Rect2())
+
+
+func _build_inventory_panel() -> void:
+	var top_bar := _status_panel.get_parent() as HBoxContainer
+	if top_bar == null:
+		return
+	top_bar.add_theme_constant_override("separation", 12)
+	_inventory_panel = PanelContainer.new()
+	_inventory_panel.name = "InventoryPanel"
+	_inventory_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_inventory_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_inventory_panel.add_theme_stylebox_override("panel", _panel_style())
+	var inventory_box := VBoxContainer.new()
+	inventory_box.name = "InventoryBox"
+	inventory_box.add_theme_constant_override("separation", 4)
+	inventory_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inventory_panel.add_child(inventory_box)
+	var title := _make_label("背包", 18, COLOR_MUTED)
+	title.name = "InventoryTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inventory_box.add_child(title)
+	_inventory_row = HBoxContainer.new()
+	_inventory_row.name = "InventoryRow"
+	_inventory_row.add_theme_constant_override("separation", 6)
+	_inventory_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inventory_box.add_child(_inventory_row)
+	_inventory_slot_views.clear()
+	for i in range(InventoryCfg.SLOT_COUNT):
+		var button := Button.new()
+		button.name = "InventorySlot_%d" % i
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size = Vector2(54.0, 54.0)
+		button.mouse_filter = Control.MOUSE_FILTER_STOP
+		button.tooltip_text = "空背包格"
+		button.add_theme_stylebox_override("normal", _inventory_slot_style(false))
+		button.add_theme_stylebox_override("hover", _inventory_slot_style(false, true))
+		button.add_theme_stylebox_override("pressed", _inventory_slot_style(true))
+		button.add_theme_stylebox_override("disabled", _inventory_slot_style(false, false, true))
+		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		button.pressed.connect(_on_inventory_slot_pressed.bind(i))
+		var icon := TextureRect.new()
+		icon.name = "Icon"
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.visible = false
+		button.add_child(icon)
+		_place(icon, 0.0, 0.0, 1.0, 1.0, Rect2(7.0, 7.0, -7.0, -7.0))
+		var count_label := _make_label("", 16, COLOR_TEXT)
+		count_label.name = "Count"
+		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		count_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.95))
+		count_label.add_theme_constant_override("outline_size", 4)
+		button.add_child(count_label)
+		_place(count_label, 1.0, 0.0, 1.0, 1.0, Rect2(-34.0, 0.0, -4.0, -2.0))
+		_inventory_row.add_child(button)
+		_inventory_slot_views.append({"button": button, "icon": icon, "count": count_label})
+	top_bar.add_child(_inventory_panel)
+
+
+func _inventory_slot_style(pressed: bool, hover: bool = false, disabled: bool = false) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	if disabled:
+		style.bg_color = Color(0.04, 0.07, 0.10, 0.55)
+		style.border_color = Color(0.43, 0.82, 0.92, 0.18)
+	elif pressed:
+		style.bg_color = Color(0.43, 0.82, 0.92, 0.85)
+		style.border_color = Color(0.90, 0.98, 1.0, 0.95)
+	elif hover:
+		style.bg_color = Color(0.09, 0.15, 0.21, 0.94)
+		style.border_color = Color(0.43, 0.82, 0.92, 0.85)
+	else:
+		style.bg_color = Color(0.05, 0.09, 0.13, 0.86)
+		style.border_color = Color(0.43, 0.82, 0.92, 0.5)
+	style.set_corner_radius_all(10)
+	style.set_border_width_all(2)
+	style.set_content_margin_all(0.0)
+	return style
 
 
 func _place(control: Control, anchor_left: float, anchor_top: float, anchor_right: float, anchor_bottom: float, offsets: Rect2) -> void:

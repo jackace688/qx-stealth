@@ -16,6 +16,8 @@ signal pistol_fired(from_position: Vector3, to_position: Vector3)
 signal health_changed(health_half: int, max_half: int)
 signal medkits_changed(small_count: int, large_count: int)
 signal healing_changed(active: bool)
+signal inventory_changed
+signal inventory_item_used(item_id: String)
 
 enum MoveMode { STAND, CROUCH, SPRINT }
 
@@ -24,6 +26,7 @@ const InputSetup = preload("res://scripts/core/input_setup.gd")
 const Stealth = preload("res://config/stealth_config.gd")
 const EquipmentCfg = preload("res://config/equipment_config.gd")
 const HealthCfg = preload("res://config/health_config.gd")
+const InventoryCfg = preload("res://config/inventory_config.gd")
 const WEAPON_MESH_NAMES := ["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Knife", "Throwable"]
 
 @export var initial_facing_yaw_degrees := 180.0
@@ -42,8 +45,8 @@ var taser_charges := EquipmentCfg.TASER_START_CHARGES
 var has_pistol := false
 var pistol_ammo := 0
 var selected_item := 0
-var _small_medkits := 0
-var _large_medkits := 0
+## 0.5 可视化背包：最多 5 格，每格 {"id": String, "count": int}，同类型道具叠加。
+var _inventory: Array[Dictionary] = []
 
 
 var _anim_player: AnimationPlayer
@@ -562,11 +565,22 @@ func can_take_capture_damage() -> bool:
 func take_capture_damage() -> bool:
 	if not can_take_capture_damage():
 		return false
-	_health_half = maxi(0, _health_half - HealthCfg.CAPTURE_DAMAGE_HALVES)
+	return apply_damage(HealthCfg.CAPTURE_DAMAGE_HALVES) > 0
+
+
+## 通用环境/受击扣血：扣指定半心数并进入 0.8 秒无敌；返回实际扣除的半心数。
+## 地雷/被抓/火焰区/毒气区等伤害都走这里，重复扣血会被无敌帧挡住。
+func apply_damage(halves: int) -> int:
+	if halves <= 0 or _invulnerable_left > 0.0 or _health_half <= 0:
+		return 0
+	var lost: int = mini(halves, _health_half)
+	if lost <= 0:
+		return 0
+	_health_half -= lost
 	_invulnerable_left = HealthCfg.INVULNERABILITY_SECONDS
 	_invuln_blink_timer = 0.0
 	health_changed.emit(_health_half, HealthCfg.MAX_HEALTH_HALVES)
-	return true
+	return lost
 
 
 func heal_halves(amount: int) -> int:
@@ -581,11 +595,11 @@ func heal_halves(amount: int) -> int:
 
 
 func get_small_medkit_count() -> int:
-	return _small_medkits
+	return get_inventory_item_count(InventoryCfg.ITEM_SMALL_MEDKIT)
 
 
 func get_large_medkit_count() -> int:
-	return _large_medkits
+	return get_inventory_item_count(InventoryCfg.ITEM_LARGE_MEDKIT)
 
 
 func can_use_medkit() -> bool:
@@ -593,23 +607,99 @@ func can_use_medkit() -> bool:
 
 
 func use_small_medkit() -> bool:
-	if _small_medkits <= 0 or not can_use_medkit():
-		return false
-	if heal_halves(int(HealthCfg.MEDKIT_INFO[HealthCfg.MEDKIT_KIND_SMALL]["heal_halves"])) <= 0:
-		return false
-	_small_medkits -= 1
-	medkits_changed.emit(_small_medkits, _large_medkits)
-	return true
+	return use_inventory_item(InventoryCfg.ITEM_SMALL_MEDKIT)
 
 
 func use_large_medkit() -> bool:
-	if _large_medkits <= 0 or not can_use_medkit():
+	return use_inventory_item(InventoryCfg.ITEM_LARGE_MEDKIT)
+
+
+func get_inventory_slots() -> Array:
+	var result: Array = []
+	for slot in _inventory:
+		if String(slot.get("id", "")) == "":
+			continue
+		result.append({"id": String(slot.get("id", "")), "count": int(slot.get("count", 0))})
+	return result
+
+
+func get_inventory_slot_count() -> int:
+	return InventoryCfg.SLOT_COUNT
+
+
+func get_inventory_item_count(item_id: String) -> int:
+	for slot in _inventory:
+		if String(slot.get("id", "")) == item_id:
+			return int(slot.get("count", 0))
+	return 0
+
+
+func get_inventory_item_at(index: int) -> Dictionary:
+	if index < 0 or index >= _inventory.size():
+		return {}
+	return _inventory[index] as Dictionary
+
+
+func _emit_inventory_changed() -> void:
+	medkits_changed.emit(get_small_medkit_count(), get_large_medkit_count())
+	inventory_changed.emit()
+
+
+func add_inventory_item(item_id: String, amount: int = 1) -> bool:
+	if amount <= 0 or not InventoryCfg.has_item(item_id):
 		return false
-	if heal_halves(int(HealthCfg.MEDKIT_INFO[HealthCfg.MEDKIT_KIND_LARGE]["heal_halves"])) <= 0:
+	for slot in _inventory:
+		if String(slot.get("id", "")) == item_id:
+			slot["count"] = int(slot.get("count", 0)) + amount
+			_emit_inventory_changed()
+			return true
+	if _inventory.size() >= InventoryCfg.SLOT_COUNT:
 		return false
-	_large_medkits -= 1
-	medkits_changed.emit(_small_medkits, _large_medkits)
+	_inventory.append({"id": item_id, "count": amount})
+	_emit_inventory_changed()
 	return true
+
+
+func remove_inventory_item(item_id: String, amount: int = 1) -> bool:
+	if amount <= 0:
+		return false
+	for i in range(_inventory.size()):
+		var slot: Dictionary = _inventory[i]
+		if String(slot.get("id", "")) != item_id:
+			continue
+		var count: int = int(slot.get("count", 0))
+		if count < amount:
+			return false
+		if count == amount:
+			_inventory.remove_at(i)
+		else:
+			slot["count"] = count - amount
+		_emit_inventory_changed()
+		return true
+	return false
+
+
+## 使用背包中指定道具（目前只有即时回血类药包；后续可在 InventoryCfg 增加 use_action）。
+func use_inventory_item(item_id: String) -> bool:
+	if not InventoryCfg.has_item(item_id):
+		return false
+	if get_inventory_item_count(item_id) <= 0 or not can_use_medkit():
+		return false
+	var info: Dictionary = InventoryCfg.get_item(item_id)
+	if String(info.get("use_action", "")) != "heal":
+		return false
+	if heal_halves(int(info.get("heal_halves", 0))) <= 0:
+		return false
+	if not remove_inventory_item(item_id, 1):
+		return false
+	inventory_item_used.emit(item_id)
+	return true
+
+
+func use_inventory_slot(index: int) -> bool:
+	if index < 0 or index >= _inventory.size():
+		return false
+	return use_inventory_item(String(_inventory[index].get("id", "")))
 
 
 ## 物资柜掉落的药包：小/大药包存入背包；中药包立即开始 6 秒持续恢复（不被打断）。
@@ -618,13 +708,9 @@ func add_medkit(kind: String, amount: int = 1) -> bool:
 		return false
 	match kind:
 		HealthCfg.MEDKIT_KIND_SMALL:
-			_small_medkits += amount
-			medkits_changed.emit(_small_medkits, _large_medkits)
-			return true
+			return add_inventory_item(InventoryCfg.ITEM_SMALL_MEDKIT, amount)
 		HealthCfg.MEDKIT_KIND_LARGE:
-			_large_medkits += amount
-			medkits_changed.emit(_small_medkits, _large_medkits)
-			return true
+			return add_inventory_item(InventoryCfg.ITEM_LARGE_MEDKIT, amount)
 		HealthCfg.MEDKIT_KIND_MEDIUM:
 			if _health_half >= HealthCfg.MAX_HEALTH_HALVES:
 				return false

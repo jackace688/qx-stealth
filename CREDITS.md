@@ -52,9 +52,9 @@
 
 ### UI 图标（0.5 生命系统新增）
 
-- 文件：`assets/ui/heart_full.png`、`assets/ui/heart_half.png`、`assets/ui/heart_empty.png`
-- 生成：`tools/generate_ui_icons.py`（Python + Pillow 程序绘制，固定尺寸心形图标，满/半/空三态）
-- 用途：HUD 顶部生命值显示（3 颗心，按半心扣血）；项目原创，不含第三方素材。
+- 文件：`assets/ui/heart_full.png`、`assets/ui/heart_half.png`、`assets/ui/heart_empty.png`、`assets/ui/item_small_medkit.png`、`assets/ui/item_large_medkit.png`
+- 生成：`tools/generate_ui_icons.py`（Python + Pillow 程序绘制，4× 超采样；心形满/半/空三态 + 5 格背包的小药包/大药包图标）
+- 用途：HUD 顶部生命值显示（3 颗心，按半心扣血）与 5 格背包中的药品图标；项目原创，不含第三方素材。
 - 许可证：CC0 1.0 Universal（项目原创贡献）— 见 `licenses/Project-Generated-CC0.txt`
 
 ### Blender 环境模型（GLB）

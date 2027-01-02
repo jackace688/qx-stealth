@@ -14,6 +14,12 @@ const LANDMINE_BODY_COLOR := Color(0.22, 0.25, 0.31, 1.0)
 const LANDMINE_LED_COLOR := Color(1.0, 0.22, 0.16, 1.0)
 const LANDMINE_FLASH_COLOR := Color(1.0, 0.62, 0.25, 1.0)
 
+## 0.5 拆雷：靠近地雷按互动键开始，1 秒完成；中途移动/眩晕/离开会打断。
+const LANDMINE_DEFUSE_SECONDS := 1.0
+const LANDMINE_DEFUSE_DISTANCE := 1.9
+const LANDMINE_DEFUSE_CANCEL_DISTANCE := 2.6
+const LANDMINE_DEFUSE_ANCHOR_TOLERANCE := 0.5
+
 ## 手工三关追加的地雷与武器拾取点（坐标需避开墙、箱子、桶、柜子、石子和灯柱）。
 const MANUAL_LEVEL_EXTRAS := {
 	0: {

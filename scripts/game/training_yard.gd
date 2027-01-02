@@ -29,8 +29,11 @@ const CartCfg = preload("res://config/cart_config.gd")
 const EnemyCfg = preload("res://config/enemy_config.gd")
 const WantedCfg = preload("res://config/wanted_config.gd")
 const HealthCfg = preload("res://config/health_config.gd")
+const InventoryCfg = preload("res://config/inventory_config.gd")
+const HazardZoneCfg = preload("res://config/hazard_zone_config.gd")
 const SupplyCabinetScript = preload("res://scripts/game/supply_cabinet.gd")
 const MedkitPickupScript = preload("res://scripts/game/medkit_pickup.gd")
+const HazardZoneScript = preload("res://scripts/game/hazard_zone.gd")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
@@ -88,8 +91,10 @@ var _supply_cabinets: Array = []
 var _medkits: Array = []
 var _medkit_counter := 0
 var _searching_supply_cabinet: Node = null
+var _searching_landmine: Node = null
 var _pushed_cart: Node3D = null
 var _loot_rng := RandomNumberGenerator.new()
+var _hazard_zones: Array = []
 
 
 func _ready() -> void:
@@ -118,6 +123,7 @@ func _ready() -> void:
 	_build_carts()
 	_build_supply_cabinets()
 	_build_landmines()
+	_build_hazard_zones()
 	_build_equipment_pickups()
 	_build_lamps()
 	_build_target_and_extraction()
@@ -158,10 +164,10 @@ func _ready() -> void:
 		player.hidden_changed.connect(_on_player_hidden_changed)
 	if not player.stunned_changed.is_connected(_on_player_stunned_changed):
 		player.stunned_changed.connect(_on_player_stunned_changed)
-	if hud.has_signal("small_medkit_requested") and not hud.small_medkit_requested.is_connected(_on_small_medkit_requested):
-		hud.small_medkit_requested.connect(_on_small_medkit_requested)
-	if hud.has_signal("large_medkit_requested") and not hud.large_medkit_requested.is_connected(_on_large_medkit_requested):
-		hud.large_medkit_requested.connect(_on_large_medkit_requested)
+	if hud.has_signal("inventory_slot_requested") and not hud.inventory_slot_requested.is_connected(_on_inventory_slot_requested):
+		hud.inventory_slot_requested.connect(_on_inventory_slot_requested)
+	if not player.inventory_item_used.is_connected(_on_player_inventory_item_used):
+		player.inventory_item_used.connect(_on_player_inventory_item_used)
 	_last_wanted_level = AlertManager.get_wanted_level()
 	if _extraction != null and _extraction.has_method("set_locked"):
 		_extraction.call("set_locked", AlertManager.is_extraction_locked())
@@ -188,6 +194,10 @@ func _physics_process(delta: float) -> void:
 	AlertManager.update_wanted(delta, player)
 	_update_cart_push()
 	_update_supply_cabinet_search(delta)
+	_update_landmine_defuse(delta)
+	_update_hazard_zones(delta)
+	if _game_over or _victory:
+		return
 	_update_medkit_pickups()
 	_update_stone_pickups()
 	_update_equipment_pickups()
@@ -508,7 +518,7 @@ func _on_interact_requested() -> void:
 	if _pushed_cart != null:
 		_release_pushed_cart()
 		return
-	if _searching_supply_cabinet != null:
+	if _searching_supply_cabinet != null or _searching_landmine != null:
 		return
 	var supply: Node = _find_nearest_supply_cabinet()
 	var supply_distance := INF
@@ -522,16 +532,23 @@ func _on_interact_requested() -> void:
 	var cart_distance := INF
 	if cart != null:
 		cart_distance = _flat_distance(player.global_position, cart.global_position)
-	# 最近的可交互对象优先；距离相同时优先级：物资柜 > 躲藏柜 > 推车。
-	if supply != null and supply_distance <= hiding_distance and supply_distance <= cart_distance:
+	var mine: Node3D = _find_nearest_landmine()
+	var mine_distance := INF
+	if mine != null:
+		mine_distance = _flat_distance(player.global_position, mine.global_position)
+	# 最近的可交互对象优先；距离相同时优先级：物资柜 > 躲藏柜 > 推车 > 地雷。
+	if supply != null and supply_distance <= hiding_distance and supply_distance <= cart_distance and supply_distance <= mine_distance:
 		_start_supply_search(supply)
 		return
-	if hiding != null and hiding_distance <= cart_distance:
+	if hiding != null and hiding_distance <= cart_distance and hiding_distance <= mine_distance:
 		hiding.call("set_occupied", true)
 		player.call("enter_hiding", hiding)
 		return
-	if cart != null:
+	if cart != null and cart_distance <= mine_distance:
 		_grab_cart(cart)
+		return
+	if mine != null:
+		_start_landmine_defuse(mine)
 
 
 func _on_throw_requested() -> void:
@@ -572,6 +589,7 @@ func _trigger_failure() -> void:
 		return
 	_game_over = true
 	_cancel_supply_search()
+	_cancel_landmine_defuse()
 	player.input_enabled = false
 	player.velocity = Vector3.ZERO
 	player.clear_joystick_input()
@@ -594,6 +612,9 @@ func _on_victory() -> void:
 	if _game_over or _victory:
 		return
 	_victory = true
+	_cancel_supply_search()
+	_cancel_landmine_defuse()
+	_stop_cart_pushing()
 	player.input_enabled = false
 	player.velocity = Vector3.ZERO
 	player.clear_joystick_input()
@@ -1341,6 +1362,22 @@ func _find_nearest_cart() -> Node3D:
 	return best
 
 
+func _find_nearest_landmine() -> Node3D:
+	var best: Node3D = null
+	var best_distance: float = HazardCfg.LANDMINE_DEFUSE_DISTANCE
+	for mine_v in _landmines:
+		if mine_v == null or not is_instance_valid(mine_v) or not mine_v is Node3D:
+			continue
+		var mine := mine_v as Node3D
+		if mine.has_method("is_triggered") and bool(mine.call("is_triggered")):
+			continue
+		var distance := _flat_distance(player.global_position, mine.global_position)
+		if distance <= best_distance:
+			best_distance = distance
+			best = mine
+	return best
+
+
 func _build_supply_cabinets() -> void:
 	var root := Node3D.new()
 	root.name = "SupplyCabinets"
@@ -1516,40 +1553,148 @@ func _collect_medkit(medkit: Node3D) -> void:
 			hud.call("set_message", "%s已存入背包：按 4 使用（回复全部生命）" % display_name, 2.8)
 
 
-func _on_small_medkit_requested() -> void:
+func _on_inventory_slot_requested(slot_index: int) -> void:
 	if _game_over or _victory:
 		return
-	if int(player.call("get_small_medkit_count")) <= 0:
-		if hud.has_method("set_message"):
-			hud.call("set_message", "没有小药包", 1.6)
+	var slots: Array = player.call("get_inventory_slots")
+	if slot_index < 0 or slot_index >= slots.size():
 		return
-	if not bool(player.call("use_small_medkit")):
-		var msg := "生命已满" if int(player.call("get_health_halves")) >= int(player.call("get_max_health_halves")) else "现在无法使用药包"
-		if hud.has_method("set_message"):
-			hud.call("set_message", msg, 1.6)
-		AudioManager.play_sfx("ui_click")
+	var slot: Dictionary = slots[slot_index]
+	var item_id: String = String(slot.get("id", ""))
+	if item_id == "":
 		return
-	AudioManager.play_sfx("pickup")
+	if bool(player.call("use_inventory_slot", slot_index)):
+		return
+	var info: Dictionary = InventoryCfg.get_item(item_id)
+	var max_halves: int = int(player.call("get_max_health_halves"))
+	var message: String = String(info.get("fail_message", "现在无法使用该道具"))
+	if int(player.call("get_health_halves")) >= max_halves:
+		message = "生命已满"
+	AudioManager.play_sfx("ui_click")
 	if hud.has_method("set_message"):
-		hud.call("set_message", "使用小药包：恢复 1 颗心", 2.0)
+		hud.call("set_message", message, 1.6)
 
 
-func _on_large_medkit_requested() -> void:
-	if _game_over or _victory:
-		return
-	if int(player.call("get_large_medkit_count")) <= 0:
-		if hud.has_method("set_message"):
-			hud.call("set_message", "没有大药包", 1.6)
-		return
-	if not bool(player.call("use_large_medkit")):
-		var msg := "生命已满" if int(player.call("get_health_halves")) >= int(player.call("get_max_health_halves")) else "现在无法使用药包"
-		if hud.has_method("set_message"):
-			hud.call("set_message", msg, 1.6)
-		AudioManager.play_sfx("ui_click")
-		return
+func _on_player_inventory_item_used(item_id: String) -> void:
+	var info: Dictionary = InventoryCfg.get_item(item_id)
 	AudioManager.play_sfx("pickup")
 	if hud.has_method("set_message"):
-		hud.call("set_message", "使用大药包：生命已全部恢复", 2.0)
+		hud.call("set_message", String(info.get("use_message", "已使用道具")), 2.0)
+
+
+func _start_landmine_defuse(mine: Node) -> void:
+	if mine == null or not is_instance_valid(mine):
+		return
+	if player.has_method("is_stunned") and bool(player.call("is_stunned")):
+		return
+	if not bool(mine.call("begin_defuse", player.global_position)):
+		return
+	_searching_landmine = mine
+	if hud.has_method("set_search_progress"):
+		hud.call("set_search_progress", 0.0, "拆除地雷…")
+	if hud.has_method("set_message"):
+		hud.call("set_message", "正在拆除地雷…（保持不动，1 秒）", 1.4)
+
+
+func _cancel_landmine_defuse() -> void:
+	if _searching_landmine != null and is_instance_valid(_searching_landmine):
+		if _searching_landmine.has_method("cancel_defuse"):
+			_searching_landmine.call("cancel_defuse")
+	_searching_landmine = null
+	if hud != null and hud.has_method("set_search_progress"):
+		hud.call("set_search_progress", 0.0)
+
+
+func _update_landmine_defuse(delta: float) -> void:
+	if _searching_landmine == null:
+		return
+	if not is_instance_valid(_searching_landmine):
+		_searching_landmine = null
+		if hud != null and hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+		return
+	if player.has_method("is_stunned") and bool(player.call("is_stunned")):
+		_cancel_landmine_defuse()
+		if hud.has_method("set_message"):
+			hud.call("set_message", "拆除被打断", 1.6)
+		return
+	var status: String = String(_searching_landmine.call("update_defuse", delta, player.global_position))
+	if status == "progress":
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", float(_searching_landmine.call("get_defuse_progress")), "拆除地雷…")
+	elif status == "cancel":
+		_searching_landmine = null
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+		if hud.has_method("set_message"):
+			hud.call("set_message", "拆除被打断", 1.6)
+	elif status == "done":
+		var mine: Node = _searching_landmine
+		_searching_landmine = null
+		_landmines.erase(mine)
+		if is_instance_valid(mine):
+			mine.queue_free()
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+		AudioManager.play_sfx("pickup")
+		if hud.has_method("set_message"):
+			hud.call("set_message", "已拆除地雷", 1.8)
+	else:
+		_searching_landmine = null
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+
+
+func _build_hazard_zones() -> void:
+	var root := Node3D.new()
+	root.name = "HazardZones"
+	add_child(root)
+	var zone_list: Array = _level.get("hazard_zones", [])
+	for i in zone_list.size():
+		var data_v: Variant = zone_list[i]
+		var data: Dictionary
+		if data_v is Dictionary:
+			data = data_v as Dictionary
+		else:
+			continue
+		var zone := HazardZoneScript.new()
+		zone.name = "HazardZone_%d" % i
+		var zone_position: Vector3 = data.get("position", Vector3.ZERO)
+		zone.position = Vector3(zone_position.x, 0.0, zone_position.z)
+		zone.call("configure", data)
+		root.add_child(zone)
+		_hazard_zones.append(zone)
+
+
+func _update_hazard_zones(delta: float) -> void:
+	if _hazard_zones.is_empty():
+		return
+	if player.has_method("is_hidden") and bool(player.call("is_hidden")):
+		return
+	for zone_v in _hazard_zones:
+		if zone_v == null or not is_instance_valid(zone_v):
+			continue
+		var zone: Node3D = zone_v as Node3D
+		var damage: int = int(zone.call("update_hazard", delta, player.global_position))
+		if damage > 0:
+			_apply_hazard_damage(zone, damage)
+			if _game_over or _victory:
+				return
+
+
+func _apply_hazard_damage(zone: Node3D, halves: int) -> void:
+	var lost: int = 0
+	if player.has_method("apply_damage"):
+		lost = int(player.call("apply_damage", halves))
+	if lost <= 0:
+		return
+	var zone_type: String = String(zone.call("get_zone_type"))
+	if hud.has_method("flash_screen"):
+		hud.call("flash_screen", HazardZoneCfg.get_zone_color(zone_type), 0.30, 0.5)
+	if hud.has_method("set_message"):
+		hud.call("set_message", HazardZoneCfg.get_damage_message(zone_type) % lost, 2.2)
+	if int(player.call("get_health_halves")) <= 0:
+		_trigger_failure()
 
 
 func get_supply_cabinets() -> Array:

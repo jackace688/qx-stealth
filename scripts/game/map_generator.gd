@@ -10,6 +10,7 @@ extends RefCounted
 
 const Spec = preload("res://config/level_spec.gd")
 const Cfg = preload("res://config/level_config.gd")
+const HazardZoneCfg = preload("res://config/hazard_zone_config.gd")
 
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
@@ -308,7 +309,7 @@ static func _try_generate(seed: int) -> Dictionary:
 	_shuffle_cells(remaining_cells, rng)
 	var landmines: Array = []
 	## 为手枪/弹药和手推车至少预留一些普通地面格，避免地雷把剩余格子全部占完。
-	var weapon_reserve: int = Spec.PISTOL_PICKUP_COUNT + Spec.AMMO_PICKUP_COUNT_MAX + Spec.CART_COUNT_MAX + Spec.SUPPLY_CABINET_COUNT_MAX
+	var weapon_reserve: int = Spec.PISTOL_PICKUP_COUNT + Spec.AMMO_PICKUP_COUNT_MAX + Spec.CART_COUNT_MAX + Spec.SUPPLY_CABINET_COUNT_MAX + HazardZoneCfg.ZONE_COUNT_MAX
 	var mine_pool_size: int = key_mine_candidates.size() + maxi(remaining_cells.size() - weapon_reserve, 0)
 	var landmine_count: int = mini(rng.randi_range(Spec.LANDMINE_COUNT_MIN, Spec.LANDMINE_COUNT_MAX), mine_pool_size)
 	for i in range(landmine_count):
@@ -371,6 +372,25 @@ static func _try_generate(seed: int) -> Dictionary:
 		})
 		protected[supply_cell] = true
 
+	# ---------- 0.5 随机危险区（火焰区 / 毒气区） ----------
+	## 仅在剩余地面格生成，避开关键路径、门洞、拾取物与道具格；只做地面半透明警示，不创建光源。
+	var hazard_zones: Array = []
+	var hazard_count: int = mini(rng.randi_range(HazardZoneCfg.ZONE_COUNT_MIN, HazardZoneCfg.ZONE_COUNT_MAX), remaining_cells.size())
+	for i in range(hazard_count):
+		var hazard_cell: Vector2i = remaining_cells.pop_back()
+		var hazard_type: String = HazardZoneCfg.ZONE_GAS if rng.randf() < 0.5 else HazardZoneCfg.ZONE_FIRE
+		var hazard_center: Vector3 = _cell_center_world(hazard_cell, 0.0)
+		hazard_zones.append({
+			"type": hazard_type,
+			"position": Vector3(
+				hazard_center.x + rng.randf_range(-0.3, 0.3),
+				0.0,
+				hazard_center.z + rng.randf_range(-0.3, 0.3)
+			),
+			"radius": HazardZoneCfg.get_zone_radius(hazard_type),
+		})
+		protected[hazard_cell] = true
+
 	var level_name: String = "随机地图 · 种子 %d" % seed
 	var summary: String = "出生点 → %s → 撤离点（%d 个房间·%d 名敌人）" % [target_name, room_count, enemy_list.size()]
 	return {
@@ -395,6 +415,7 @@ static func _try_generate(seed: int) -> Dictionary:
 		"weapon_pickups": weapon_pickups,
 		"carts": carts,
 		"supply_cabinets": supply_cabinets,
+		"hazard_zones": hazard_zones,
 		"lamps": lamps,
 		"props": props,
 		"barrels": barrels,
