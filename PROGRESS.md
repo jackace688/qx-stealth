@@ -4,13 +4,30 @@
 
 ## 当前状态
 
-- 当前版本：**0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人、主菜单动态背景）**（在 0.3 基础上新增电击器、消音手枪、有限弹药、体力条、地雷“眩晕 + 升星 + 引敌”、通用受击接口、道具基类；随机地图扩大至 60×48 米、6–8 房间、基础敌人 4–5 名（加强巡逻最多 6 名）、地雷 8–12 颗；Web 启动加载动画/加载页；2027-01-02 追加主菜单 2D 动态背景与难度方案 2；待用户试玩验收）
+- 当前版本：**0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人、主菜单动态背景）+ 0.5 模型与贴图升级第一批**（0.4 在 0.3 基础上新增电击器、消音手枪、有限弹药、体力条、地雷“眩晕 + 升星 + 引敌”、通用受击接口、道具基类；随机地图扩大至 60×48 米、6–8 房间、基础敌人 4–5 名（加强巡逻最多 6 名）、地雷 8–12 颗；Web 启动加载动画/加载页；主菜单 2D 动态背景与难度方案 2；0.5 第一批为原创 CC0 贴图 6 张、Blender 生成木箱/油桶/倒角梁 GLB，接入地面、墙体、门框、掩体、木箱、油桶、躲藏柜；待用户试玩验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
-- 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（含 2027-01-02 门楣接缝/性能修复，提交 f1ab201 及之前 9b726cf）；0.4 道具与武器（含加载页、主菜单动态背景、难度方案 2）已实现并上线，待用户试玩验收
-- 下一步：用户试玩 0.4 并反馈问题；0.5 打磨（音效、新手引导、模型贴图、手机体验、难度分级）与 5 星大规模追捕扩展按 ROADMAP 待后续确认，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
+- 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（含 2027-01-02 门楣接缝/性能修复，提交 f1ab201 及之前 9b726cf）；0.4 道具与武器（含加载页、主菜单动态背景、难度方案 2）已实现并上线；0.5 模型与贴图升级第一批已实现并上线，待用户试玩验收
+- 下一步：用户试玩 0.4 与 0.5 模型贴图升级并反馈问题；0.5 后续音效、手机体验、画面进一步打磨（含墙体/门框倒角建模）、难度分级按用户确认后的排期推进；新手引导用户已明确不需要，不做；5 星大规模追捕扩展不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-02 0.5 模型与贴图升级第一批（用户指定优先；不做新手引导）
+
+- 需求：用户确认 0.5 先做模型贴图升级，并明确“新手引导没必要”；本轮不做玩法数值改动、不做新手引导、不做自动冒烟测试，由用户试玩验收。
+- 实现：
+  - 新增 `tools/generate_textures.py`（NumPy + Pillow，确定性种子）：生成 6 张原创 512×512 CC0 贴图到 `assets/textures/`：`floor_tiles.png`（2×2 地面板缝/污渍/划痕）、`wall_panel.png`（金属板缝/铆钉/竖渍）、`wall_top.png`（顶板压纹）、`crate_wood.png`（木板/钉头）、`metal_drum.png`（金属拉丝/锈迹）、`metal_door.png`（对开门缝/横档/铆钉）。
+  - 新增 `tools/blender/build_environment_kit.py`（Blender 5.3.1 无界面）：生成 `assets/models/environment/crate.glb`（带板条/垫木/倒角木箱，底面原点）、`barrel.glb`（带箍/肋环/桶盖/小口油桶，底面原点）、`beveled_beam.glb`（中心原点倒角单元）；碰撞体仍由 Godot 关卡/生成器按原尺寸创建。
+  - `assets/materials/floor_grid.gdshader`：增加 `floor_texture`（重复 + 线性 mipmap 各向异性）、`texture_scale=1/3`、`texture_strength=.55`，base_color 与纹理混色后叠加网格线；手工关与随机关地面均传入 `floor_tiles.png`。
+  - `scripts/game/training_yard.gd`：新增三组预加载 GLB 与 5 张贴图预加载；新增 `_get_textured_material()`（三平面世界坐标 UV、albedo 着色、粗糙度/金属度、可选不接收阴影）与 `_spawn_model()/_apply_model_material()/_disable_model_shadows()`；合并墙体 side/top 表面改用墙板/墙顶贴图材质（仍不接收阴影）；门柱/门楣改用 `beveled_beam.glb` + 金属顶板贴图；`_add_box_prop` 按颜色区分木色（`crate.glb` + 木纹贴图）与金属屏障/立柱（`beveled_beam.glb` + 墙板贴图），碰撞盒保持原尺寸；`_add_barrel` 改用 `barrel.glb` + 金属桶贴图与圆柱碰撞。
+  - `scripts/game/hiding_cabinet.gd`：柜体/门/把手材质接入 `wall_panel.png`、`metal_door.png`、`metal_drum.png` 三平面贴图。
+  - 文档：`ROADMAP.md` 增加 0.5 模型贴图升级项并标注新手引导取消；`CREDITS.md` 记录原创 CC0 贴图/模型及生成脚本；新增 `licenses/Project-Generated-CC0.txt`。
+- 验证（按用户要求仅做必要导入/导出与外观确认，不跑冒烟测试）：
+  - `godot --headless --path . --import` 退出码 0（含新 GLB/PNG 导入）。
+  - `godot --headless --path . --quit-after 5 res://scenes/main.tscn` 退出码 0；`godot --headless --fixed-fps 60 --path . --quit-after 5 res://scenes/game/training_yard.tscn -- --seed=12345` 退出码 0。
+  - Web 导出退出码 0：9 个文件合计 36,890,725 B（`index.html` 307,723 B、`index.pck` 4,238,456 B、`index.wasm` 32,012,415 B、`index.js` 282,807 B）；`GODOT_THREADS_ENABLED=false`。
+  - 本地 Chrome 打开主菜单动态背景与随机大地图，截图确认墙体/地面/木箱/油桶/门框/躲藏柜已换用新贴图与模型（截图 `build/kit-menu.png`、`build/kit-random.png`，不入库）；未做自动试玩与性能复测。
+- 提交与部署：提交 `0.5: 模型与贴图升级第一批`（补记见下一次文档更新）；待用户试玩验收。
 
 ### 2027-01-02 0.4 后续：主菜单动态背景（方案 A）+ 难度方案 2（加地雷/加敌人）
 

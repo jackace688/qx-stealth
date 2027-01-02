@@ -7,6 +7,9 @@ signal player_hidden_changed(hidden: bool)
 
 const Stealth = preload("res://config/stealth_config.gd")
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
+const TEX_WALL_PANEL := preload("res://assets/textures/wall_panel.png")
+const TEX_METAL_DOOR := preload("res://assets/textures/metal_door.png")
+const TEX_METAL_DRUM := preload("res://assets/textures/metal_drum.png")
 
 var exit_offset := Vector3(1.3, 0.0, 0.0)
 
@@ -33,9 +36,9 @@ func _ready() -> void:
 
 func _build() -> void:
 	var size: Vector3 = Stealth.CABINET_SIZE
-	_body_material = _make_material(Stealth.CABINET_BODY_COLOR, 0.88)
-	_door_material = _make_material(Stealth.CABINET_DOOR_COLOR, 0.8)
-	_handle_material = _make_material(Stealth.CABINET_HANDLE_COLOR, 0.35)
+	_body_material = _make_material(Stealth.CABINET_BODY_COLOR, 0.86, TEX_WALL_PANEL, 0.8)
+	_door_material = _make_material(Stealth.CABINET_DOOR_COLOR, 0.72, TEX_METAL_DOOR, 0.85, 0.15)
+	_handle_material = _make_material(Stealth.CABINET_HANDLE_COLOR, 0.35, TEX_METAL_DRUM, 2.2, 0.5)
 	_ring_material = _make_emissive_material(Stealth.CABINET_DEBUG_COLOR, 1.4)
 
 	var body_mesh := MeshInstance3D.new()
@@ -133,10 +136,23 @@ func get_exit_position() -> Vector3:
 	return global_position + exit_offset + Vector3(0.0, 0.02, 0.0)
 
 
-func _make_material(color: Color, roughness: float) -> StandardMaterial3D:
+func _make_material(
+	color: Color,
+	roughness: float,
+	texture: Texture2D = null,
+	uv_scale: float = 1.0,
+	metallic: float = 0.0
+) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = roughness
+	material.metallic = metallic
+	if texture != null:
+		material.albedo_texture = texture
+		material.uv1_triplanar = true
+		material.uv1_world_triplanar = true
+		material.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return material
 
 

@@ -40,6 +40,22 @@
 - 许可证：CC0 1.0 Universal（Kay Lousberg）— 见 `licenses/KayKit-Character-Animations-CC0.txt`
 - 修改说明：从上述三个 GLB 中抽取 `Idle_A`、`Walking_A`、`Running_A`、`Crouching`、`Sneaking` 五段动画，重命名并循环化为 `stealth/idle`、`stealth/walk`、`stealth/run`、`stealth/crouch_idle`、`stealth/crouch_walk`，轨道绑定到 KayKit Rig_Medium 骨架（`Rogue_Hooded` 与 `Knight` 共用）；未改变原素材许可条款。
 
+## 环境模型与贴图（0.5 模型贴图升级，2027-01-02 引入）
+
+- 以下内容均为本项目原创生成，不含第三方素材；项目将其以 CC0 1.0 Universal 公有领域贡献发布，许可证声明见 `licenses/Project-Generated-CC0.txt`。
+
+### 环境贴图（6 张，512×512）
+
+- 文件：`assets/textures/floor_tiles.png`、`wall_panel.png`、`wall_top.png`、`crate_wood.png`、`metal_drum.png`、`metal_door.png`
+- 生成：`tools/generate_textures.py`（Python + NumPy + Pillow，固定随机种子，正弦/噪声程序化生成）
+- 用途：地面板线/污渍、墙面金属板缝与铆钉、墙顶压纹、木箱木板与钉头、油桶拉丝与锈迹、躲藏柜柜门横档。
+
+### Blender 环境模型（GLB）
+
+- 文件：`assets/models/environment/crate.glb`、`barrel.glb`、`beveled_beam.glb`
+- 生成：`tools/blender/build_environment_kit.py`（Blender 5.3.1 无界面脚本；倒角、木箱板条/垫木/横档、油桶箍/肋环、倒角梁单元立方体）
+- 用途：木箱/木箱掩体、金属油桶、带倒角的屏障/立柱/门框门柱与门楣；碰撞体仍由 Godot 侧按关卡/生成器尺寸创建。
+
 ## 音效 / 音乐
 
 - 尚未引入（0.5 阶段）。

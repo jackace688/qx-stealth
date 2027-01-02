@@ -26,6 +26,14 @@ const LandmineScript = preload("res://scripts/game/landmine.gd")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
+const ENV_CRATE_SCENE := preload("res://assets/models/environment/crate.glb")
+const ENV_BARREL_SCENE := preload("res://assets/models/environment/barrel.glb")
+const ENV_BEAM_SCENE := preload("res://assets/models/environment/beveled_beam.glb")
+const TEX_FLOOR := preload("res://assets/textures/floor_tiles.png")
+const TEX_WALL_PANEL := preload("res://assets/textures/wall_panel.png")
+const TEX_WALL_TOP := preload("res://assets/textures/wall_top.png")
+const TEX_WOOD := preload("res://assets/textures/crate_wood.png")
+const TEX_METAL_DRUM := preload("res://assets/textures/metal_drum.png")
 
 @onready var player: PlayerScript = $Player
 @onready var camera_rig: CameraRigScript = $CameraRig
@@ -33,6 +41,7 @@ const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
 
 var _materials := {}
 var _emissive_materials := {}
+var _textured_materials := {}
 var _enemies: Array = []
 var _cabinets: Array = []
 var _stone_pickups: Array = []
@@ -579,6 +588,7 @@ func _build_ground() -> void:
 		shader_material.set_shader_parameter("base_color", Cfg.FLOOR_BASE_COLOR)
 		shader_material.set_shader_parameter("grid_color", Cfg.FLOOR_GRID_COLOR)
 		shader_material.set_shader_parameter("cell_size", Cfg.FLOOR_GRID_CELL)
+		shader_material.set_shader_parameter("floor_texture", TEX_FLOOR)
 		floor_mesh.material_override = shader_material
 		floor_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ground.add_child(floor_mesh)
@@ -601,6 +611,7 @@ func _build_ground() -> void:
 			rect_material.set_shader_parameter("base_color", rect_color)
 			rect_material.set_shader_parameter("grid_color", Cfg.FLOOR_GRID_COLOR)
 			rect_material.set_shader_parameter("cell_size", Cfg.FLOOR_GRID_CELL)
+			rect_material.set_shader_parameter("floor_texture", TEX_FLOOR)
 			rect_mesh.material_override = rect_material
 			rect_mesh.position = Vector3(rect_pos_value.x, 0.0, rect_pos_value.z)
 			rect_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -829,14 +840,28 @@ func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: b
 		side_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(side_verts)
 		side_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(side_normals)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, side_arrays)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_wall_material(color, 0.92))
+		mesh.surface_set_material(
+			mesh.get_surface_count() - 1,
+			_get_textured_material("wall_side", color.lightened(0.08), 0.86, TEX_WALL_PANEL, 0.0, 0.52, true)
+		)
 	if not top_verts.is_empty():
 		var top_arrays: Array = []
 		top_arrays.resize(Mesh.ARRAY_MAX)
 		top_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(top_verts)
 		top_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(top_normals)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, top_arrays)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, _get_wall_material(color.lightened(0.16 if outer else 0.10), 0.85))
+		mesh.surface_set_material(
+			mesh.get_surface_count() - 1,
+			_get_textured_material(
+				"wall_top",
+				color.lightened(0.24 if outer else 0.16),
+				0.80,
+				TEX_WALL_TOP,
+				0.0,
+				0.48,
+				true
+			)
+		)
 	return mesh
 
 
@@ -968,37 +993,43 @@ func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary, span_s
 	doorway.position = Vector3(pos.x, 0.0, pos.z)
 	parent.add_child(doorway)
 	var center_along: float = (local_start + local_end) * 0.5
-	var frame_material := _get_wall_material(MapSpec.DOOR_FRAME_COLOR, 0.85)
+	var frame_material := _get_textured_material(
+		"door_frame",
+		MapSpec.DOOR_FRAME_COLOR.lightened(0.06),
+		0.74,
+		TEX_WALL_TOP,
+		0.18,
+		0.9,
+		true
+	)
 	var post_height: float = minf(2.0, height)
 	var post_size := Vector3(0.24, post_height, thickness) if axis == "x" else Vector3(thickness, post_height, 0.24)
 	for side in [-1.0, 1.0]:
-		var post := MeshInstance3D.new()
-		post.name = "Post_%s" % ("L" if side < 0.0 else "R")
-		var post_mesh := BoxMesh.new()
-		post_mesh.size = post_size
-		post.mesh = post_mesh
-		post.material_override = frame_material
 		var post_along: float = center_along + side * (length * 0.5 - 0.12)
+		var post_position: Vector3
 		if axis == "x":
-			post.position = Vector3(post_along, post_height * 0.5, 0.0)
+			post_position = Vector3(post_along, post_height * 0.5, 0.0)
 		else:
-			post.position = Vector3(0.0, post_height * 0.5, post_along)
-		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		doorway.add_child(post)
-	var lintel := MeshInstance3D.new()
-	lintel.name = "Lintel"
-	var lintel_mesh := BoxMesh.new()
+			post_position = Vector3(0.0, post_height * 0.5, post_along)
+		_spawn_model(
+			doorway,
+			ENV_BEAM_SCENE,
+			"Post_%s" % ("L" if side < 0.0 else "R"),
+			post_position,
+			post_size,
+			frame_material,
+			false
+		)
 	var lintel_height: float = maxf(height - post_height, 0.05)
+	var lintel_size: Vector3
+	var lintel_position: Vector3
 	if axis == "x":
-		lintel_mesh.size = Vector3(length, lintel_height, thickness)
-		lintel.position = Vector3(center_along, post_height + lintel_height * 0.5, 0.0)
+		lintel_size = Vector3(length, lintel_height, thickness)
+		lintel_position = Vector3(center_along, post_height + lintel_height * 0.5, 0.0)
 	else:
-		lintel_mesh.size = Vector3(thickness, lintel_height, length)
-		lintel.position = Vector3(0.0, post_height + lintel_height * 0.5, center_along)
-	lintel.mesh = lintel_mesh
-	lintel.material_override = frame_material
-	lintel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	doorway.add_child(lintel)
+		lintel_size = Vector3(thickness, lintel_height, length)
+		lintel_position = Vector3(0.0, post_height + lintel_height * 0.5, center_along)
+	_spawn_model(doorway, ENV_BEAM_SCENE, "Lintel", lintel_position, lintel_size, frame_material, false)
 
 
 func _add_box_wall(parent: Node3D, wall_name: String, center: Vector3, size: Vector3, color: Color, outer: bool) -> void:
@@ -1198,7 +1229,49 @@ func _build_target_and_extraction() -> void:
 
 
 func _add_box_prop(parent: Node3D, prop_name: String, center: Vector3, size: Vector3, color: Color) -> void:
-	_add_box_wall(parent, prop_name, center, size, color, false)
+	var body := StaticBody3D.new()
+	body.name = prop_name
+	body.position = center
+	body.collision_layer = 1
+	body.collision_mask = 1
+	parent.add_child(body)
+	var is_wooden := color.r > color.b * 1.12
+	if is_wooden:
+		var crate_material := _get_textured_material(
+			"crate_wood",
+			color.lightened(0.18),
+			0.82,
+			TEX_WOOD,
+			0.0,
+			0.9,
+			false
+		)
+		_spawn_model(
+			body,
+			ENV_CRATE_SCENE,
+			"Model",
+			Vector3(0.0, -size.y * 0.5, 0.0),
+			size,
+			crate_material,
+			true
+		)
+	else:
+		var barrier_material := _get_textured_material(
+			"barrier_metal",
+			color.lightened(0.12),
+			0.80,
+			TEX_WALL_PANEL,
+			0.12,
+			0.75,
+			false
+		)
+		_spawn_model(body, ENV_BEAM_SCENE, "Model", Vector3.ZERO, size, barrier_material, true)
+	var collision := CollisionShape3D.new()
+	collision.name = "Collision"
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	body.add_child(collision)
 
 
 func _add_barrel(parent: Node3D, prop_name: String, center: Vector3, radius: float, height: float, color: Color) -> void:
@@ -1209,31 +1282,24 @@ func _add_barrel(parent: Node3D, prop_name: String, center: Vector3, radius: flo
 	body.collision_mask = 1
 	parent.add_child(body)
 
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = "Mesh"
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = height
-	mesh.radial_segments = 12
-	mesh.rings = 1
-	mesh_instance.mesh = mesh
-	mesh_instance.material_override = _get_material(color, 0.75)
-	body.add_child(mesh_instance)
-
-	var cap := MeshInstance3D.new()
-	cap.name = "Cap"
-	var cap_mesh := CylinderMesh.new()
-	cap_mesh.top_radius = radius * 0.82
-	cap_mesh.bottom_radius = radius * 0.82
-	cap_mesh.height = 0.06
-	cap_mesh.radial_segments = 12
-	cap_mesh.rings = 1
-	cap.mesh = cap_mesh
-	cap.material_override = _get_material(color.lightened(0.22), 0.7)
-	cap.position = Vector3(0.0, height * 0.5 + 0.01, 0.0)
-	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	body.add_child(cap)
+	var barrel_material := _get_textured_material(
+		"barrel_metal",
+		color.lightened(0.08),
+		0.55,
+		TEX_METAL_DRUM,
+		0.18,
+		1.0,
+		false
+	)
+	_spawn_model(
+		body,
+		ENV_BARREL_SCENE,
+		"Model",
+		Vector3(0.0, -height * 0.5, 0.0),
+		Vector3(radius * 2.0, height, radius * 2.0),
+		barrel_material,
+		true
+	)
 
 	var collision := CollisionShape3D.new()
 	collision.name = "Collision"
@@ -1273,6 +1339,78 @@ func _spawn_enemies() -> void:
 
 func get_enemies() -> Array:
 	return _enemies
+
+
+func _get_textured_material(
+	prefix: String,
+	color: Color,
+	roughness: float,
+	texture: Texture2D,
+	metallic: float,
+	uv_scale: float,
+	disable_receive_shadows: bool
+) -> StandardMaterial3D:
+	var key := "%s_%s_%s_%s_%s_%s_%s" % [
+		prefix,
+		color.to_html(true),
+		str(roughness),
+		texture.resource_path,
+		str(metallic),
+		str(uv_scale),
+		str(disable_receive_shadows),
+	]
+	if _textured_materials.has(key):
+		return _textured_materials[key] as StandardMaterial3D
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.albedo_texture = texture
+	material.roughness = roughness
+	material.metallic = metallic
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	material.disable_receive_shadows = disable_receive_shadows
+	_textured_materials[key] = material
+	return material
+
+
+func _spawn_model(
+	parent: Node,
+	scene: PackedScene,
+	model_name: String,
+	model_position: Vector3,
+	model_scale: Vector3,
+	material: Material,
+	cast_shadow: bool = true
+) -> Node3D:
+	var model := scene.instantiate() as Node3D
+	if model == null:
+		return null
+	model.name = model_name
+	model.position = model_position
+	model.scale = model_scale
+	parent.add_child(model)
+	_apply_model_material(model, material)
+	if not cast_shadow:
+		_disable_model_shadows(model)
+	return model
+
+
+func _apply_model_material(node: Node, material: Material) -> void:
+	if material == null:
+		return
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_override = material
+	for child in node.get_children():
+		_apply_model_material(child, material)
+
+
+func _disable_model_shadows(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_disable_model_shadows(child)
 
 
 func _get_material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:

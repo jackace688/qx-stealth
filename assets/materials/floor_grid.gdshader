@@ -5,6 +5,9 @@ render_mode cull_back;
 uniform vec3 base_color : source_color = vec3(0.105, 0.135, 0.18);
 uniform vec3 grid_color : source_color = vec3(0.23, 0.29, 0.37);
 uniform float cell_size = 1.5;
+uniform sampler2D floor_texture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float texture_scale = 0.3333333;
+uniform float texture_strength = 0.55;
 
 varying vec3 world_pos;
 
@@ -16,7 +19,9 @@ void fragment() {
 	vec2 p = world_pos.xz / cell_size;
 	vec2 grid = abs(fract(p - 0.5) - 0.5) / fwidth(p);
 	float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-	ALBEDO = mix(base_color, grid_color, line * 0.55);
-	ROUGHNESS = 0.92;
+	vec3 tex = texture(floor_texture, world_pos.xz * texture_scale).rgb;
+	vec3 base = base_color * mix(vec3(1.0), tex * 1.32, texture_strength);
+	ALBEDO = mix(base, grid_color, line * 0.45);
+	ROUGHNESS = 0.86;
 	METALLIC = 0.0;
 }
