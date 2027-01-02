@@ -25,7 +25,7 @@
   - `config/hazard_config.gd`：`MANUAL_LEVEL_EXTRAS` 三关各新增 `carts` 车位（第一关 (-7.6,0,7.4)/(6.4,0,-2.4)，第二关 (7.9,0,7.5)/(-1.0,0,-4.7)，第三关 (1.8,0,6.2)/(8.0,0,4.5)）；`config/level_spec.gd` 新增 `CART_COUNT_MIN=1/CART_COUNT_MAX=2`；`scripts/game/map_generator.gd` 在 `weapon_reserve` 中预留推车格，武器/弹药之后从 `remaining_cells` 弹出 1–2 格生成 `carts` 并写入返回数据。
   - 字体：新增文案后重跑 `python tools/subset_font.py` → 850 字符 / 718 汉字 / 234,952 B，`export/web_shell.html` 已内嵌子集。
 - 验证：Godot `--import` exit 0；`--headless --fixed-fps 60 --quit-after 5 res://scenes/game/training_yard.tscn -- --seed=12345` exit 0（仅既有退出清理警告，无脚本错误）；Web 导出 exit 0，9 个文件合计 37,551,709 B，`GODOT_THREADS_ENABLED=false`；本地临时预览随机地图/第三关截图确认木箱+金属车架推车外观正常（未作为自动试玩/回归测试）。
-- 提交与部署：提交待补；Actions run 待补。
+- 提交与部署：代码与文档提交 `db1ed3d` 已推送 `main`；Actions run `53255793369` 成功（构建 + 部署）。本环境未做浏览器试玩/自动试玩；线上刷新 https://ikun-god.ccwu.cc/?v=05d 后实际试玩验收。
 
 ### 2027-01-02 0.5 路灯建模重做（用户反馈“灯建模太丑”，m05469）
 
