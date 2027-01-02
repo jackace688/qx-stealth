@@ -26,6 +26,10 @@ const MANUAL_LEVEL_EXTRAS := {
 			{"kind": "ammo", "position": Vector3(-3.6, 0.0, 5.6)},
 			{"kind": "ammo", "position": Vector3(-1.2, 0.0, 2.2)},
 		],
+		"carts": [
+			Vector3(-7.6, 0.0, 7.4),
+			Vector3(6.4, 0.0, -2.4),
+		],
 	},
 	1: {
 		"landmines": [
@@ -37,6 +41,10 @@ const MANUAL_LEVEL_EXTRAS := {
 			{"kind": "ammo", "position": Vector3(-6.6, 0.0, -0.2)},
 			{"kind": "ammo", "position": Vector3(9.4, 0.0, -2.0)},
 		],
+		"carts": [
+			Vector3(7.9, 0.0, 7.5),
+			Vector3(-1.0, 0.0, -4.7),
+		],
 	},
 	2: {
 		"landmines": [
@@ -47,6 +55,10 @@ const MANUAL_LEVEL_EXTRAS := {
 			{"kind": "pistol", "position": Vector3(-8.4, 0.0, 5.5)},
 			{"kind": "ammo", "position": Vector3(2.6, 0.0, 1.8)},
 			{"kind": "ammo", "position": Vector3(-1.0, 0.0, 0.8)},
+		],
+		"carts": [
+			Vector3(1.8, 0.0, 6.2),
+			Vector3(8.0, 0.0, 4.5),
 		],
 	},
 }

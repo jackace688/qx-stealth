@@ -16,7 +16,8 @@ const MODEL_SCALE := 0.8
 const CAPSULE_RADIUS := 0.33
 const CAPSULE_HEIGHT := 1.7
 const COLLISION_LAYER := 1
-const COLLISION_MASK := 1
+## 层 1 = 墙/地面/玩家；层 4 = 可推动手推车。玩家掩码包含 4 才能顶住车推动。
+const COLLISION_MASK := 5
 
 ## 噪音半径：蹲下最小、奔跑最大。站立行走居中。
 const WALK_NOISE_RADIUS := 3.0

@@ -7,6 +7,7 @@ extends Node3D
 signal exploded(world_position: Vector3, player_hit: bool)
 
 const HazardCfg = preload("res://config/hazard_config.gd")
+const CartCfg = preload("res://config/cart_config.gd")
 
 var _triggered := false
 var _time := 0.0
@@ -61,6 +62,15 @@ func _physics_process(delta: float) -> void:
 		var stone := node as Node3D
 		if _flat_distance(stone.global_position) <= HazardCfg.LANDMINE_STONE_TRIGGER_RADIUS:
 			_detonate()
+			return
+	for node in get_tree().get_nodes_in_group("push_cart"):
+		if node == null or not is_instance_valid(node) or not node is Node3D:
+			continue
+		if not node.has_method("is_moving") or not bool(node.call("is_moving")):
+			continue
+		var cart := node as Node3D
+		if _flat_distance(cart.global_position) <= CartCfg.LANDMINE_TRIGGER_RADIUS:
+			_detonate("cart")
 			return
 
 

@@ -38,6 +38,7 @@ var _joystick
 var _crouch_button: Button
 var _sprint_button: Button
 var _interact_button: Button
+var _interact_held := false
 var _throw_button: Button
 var _taser_button: Button
 var _pistol_button: Button
@@ -744,6 +745,18 @@ func _on_interact_pressed() -> void:
 	interact_requested.emit()
 
 
+func _on_interact_button_down() -> void:
+	_interact_held = true
+
+
+func _on_interact_button_up() -> void:
+	_interact_held = false
+
+
+func is_interact_held() -> bool:
+	return _interact_held
+
+
 func _on_throw_pressed() -> void:
 	AudioManager.play_sfx("ui_click")
 	throw_requested.emit()
@@ -893,7 +906,7 @@ func _build_ui() -> void:
 
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏（按住推车）    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
 		18, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -937,6 +950,8 @@ func _build_ui() -> void:
 	_interact_button = _make_touch_command_button("互动")
 	_interact_button.name = "InteractButton"
 	_interact_button.pressed.connect(_on_interact_pressed)
+	_interact_button.button_down.connect(_on_interact_button_down)
+	_interact_button.button_up.connect(_on_interact_button_up)
 	button_box.add_child(_interact_button)
 
 	_throw_button = _make_touch_command_button("扔石子 3")
