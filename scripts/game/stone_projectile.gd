@@ -8,6 +8,8 @@ const Stealth = preload("res://config/stealth_config.gd")
 
 ## 正在飞行/已落地的石子列表：地雷直接遍历它，避免每帧对整棵场景树做组查询和数组分配。
 static var active_projectiles: Array[Node3D] = []
+static var _shared_mesh: SphereMesh
+static var _shared_material: StandardMaterial3D
 
 var _start := Vector3.ZERO
 var _target := Vector3.ZERO
@@ -31,16 +33,17 @@ func _ready() -> void:
 	active_projectiles.append(self)
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.name = "StoneMesh"
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.12
-	sphere.height = 0.22
-	sphere.radial_segments = 8
-	sphere.rings = 4
-	mesh_instance.mesh = sphere
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Stealth.STONE_COLOR
-	material.roughness = 0.9
-	mesh_instance.material_override = material
+	if _shared_mesh == null:
+		_shared_mesh = SphereMesh.new()
+		_shared_mesh.radius = 0.12
+		_shared_mesh.height = 0.22
+		_shared_mesh.radial_segments = 8
+		_shared_mesh.rings = 4
+		_shared_material = StandardMaterial3D.new()
+		_shared_material.albedo_color = Stealth.STONE_COLOR
+		_shared_material.roughness = 0.9
+	mesh_instance.mesh = _shared_mesh
+	mesh_instance.material_override = _shared_material
 	add_child(mesh_instance)
 
 

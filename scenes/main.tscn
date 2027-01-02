@@ -1,8 +1,9 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="FontFile" path="res://assets/fonts/NotoSansSC-Subset.otf" id="2_font"]
 [ext_resource type="Shader" path="res://assets/materials/menu_background.gdshader" id="3_menu_bg"]
+[ext_resource type="Texture2D" path="res://assets/ui/menu_hero.png" id="4_hero"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_menu_bg"]
 shader = ExtResource("3_menu_bg")
@@ -32,41 +33,133 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Center" type="CenterContainer" parent="UI/Root"]
+[node name="Margin" type="MarginContainer" parent="UI/Root"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_override_constants/margin_left = 46
+theme_override_constants/margin_top = 30
+theme_override_constants/margin_right = 46
+theme_override_constants/margin_bottom = 30
 
-[node name="VBox" type="VBoxContainer" parent="UI/Root/Center"]
+[node name="Content" type="HBoxContainer" parent="UI/Root/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 20
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 44
+alignment = 1
 
-[node name="Title" type="Label" parent="UI/Root/Center/VBox"]
+[node name="LeftPanel" type="VBoxContainer" parent="UI/Root/Margin/Content"]
+custom_minimum_size = Vector2(540, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 10
+
+[node name="AccentBar" type="ColorRect" parent="UI/Root/Margin/Content/LeftPanel"]
+custom_minimum_size = Vector2(56, 4)
+layout_mode = 2
+size_flags_horizontal = 0
+color = Color(0.36, 0.84, 0.94, 1)
+
+[node name="Title" type="Label" parent="UI/Root/Margin/Content/LeftPanel"]
 layout_mode = 2
 theme_override_fonts/font = ExtResource("2_font")
-theme_override_font_sizes/font_size = 40
-text = "潜行 · 0.5 打磨"
-horizontal_alignment = 1
+theme_override_font_sizes/font_size = 78
+text = "潜行"
 
-[node name="StartButton" type="Button" parent="UI/Root/Center/VBox"]
-custom_minimum_size = Vector2(260, 76)
+[node name="Subtitle" type="Label" parent="UI/Root/Margin/Content/LeftPanel"]
 layout_mode = 2
 theme_override_fonts/font = ExtResource("2_font")
-theme_override_font_sizes/font_size = 28
-text = "开始"
+theme_override_font_sizes/font_size = 18
+text = "STEALTH PROTOCOL · 0.5 打磨"
 
-[node name="QualityButton" type="Button" parent="UI/Root/Center/VBox"]
-custom_minimum_size = Vector2(260, 56)
+[node name="Tagline" type="Label" parent="UI/Root/Margin/Content/LeftPanel"]
 layout_mode = 2
 theme_override_fonts/font = ExtResource("2_font")
-theme_override_font_sizes/font_size = 24
-text = "画质：高"
+theme_override_font_sizes/font_size = 18
+text = "避开守卫视线，取得目标，安全撤离"
+autowrap_mode = 2
 
-[node name="StatusLabel" type="Label" parent="UI/Root/Center/VBox"]
+[node name="HeroFrame" type="PanelContainer" parent="UI/Root/Margin/Content/LeftPanel"]
+custom_minimum_size = Vector2(0, 300)
 layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_contents = false
+
+[node name="HeroArt" type="TextureRect" parent="UI/Root/Margin/Content/LeftPanel/HeroFrame"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+expand_mode = 1
+stretch_mode = 6
+texture = ExtResource("4_hero")
+
+[node name="RightPanel" type="PanelContainer" parent="UI/Root/Margin/Content"]
+custom_minimum_size = Vector2(450, 0)
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="PanelMargin" type="MarginContainer" parent="UI/Root/Margin/Content/RightPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 24
+
+[node name="RightBox" type="VBoxContainer" parent="UI/Root/Margin/Content/RightPanel/PanelMargin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HeaderLabel" type="Label" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox"]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 16
+text = "行动准备"
+
+[node name="StartButton" type="Button" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox"]
+custom_minimum_size = Vector2(0, 62)
+layout_mode = 2
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 26
+text = "开始行动"
+
+[node name="LevelsLabel" type="Label" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox"]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 16
+text = "选择关卡"
+
+[node name="LevelList" type="VBoxContainer" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SettingsLabel" type="Label" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox"]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 16
+text = "系统设置"
+
+[node name="SettingsRow" type="HBoxContainer" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="QualityButton" type="Button" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox/SettingsRow"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 20
+text = "画质：高"
+
+[node name="StatusLabel" type="Label" parent="UI/Root/Margin/Content/RightPanel/PanelMargin/RightBox"]
+custom_minimum_size = Vector2(0, 30)
+layout_mode = 2
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 13
 horizontal_alignment = 1
+autowrap_mode = 2

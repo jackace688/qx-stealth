@@ -72,6 +72,9 @@ var _explosion_flash_tween: Tween
 var _stone_impact_ring: MeshInstance3D
 var _stone_impact_material: StandardMaterial3D
 var _stone_impact_tween: Tween
+var _tracers: Array[MeshInstance3D] = []
+var _tracer_times: Array[float] = []
+var _tracer_box: BoxMesh
 var _wanted_accum := 0.0
 var _simulation_accum := 0.0
 var _target_item: Node3D
@@ -129,6 +132,7 @@ func _ready() -> void:
 	_place_player()
 	_build_explosion_effect()
 	_build_stone_impact_effect()
+	_build_tracers()
 	_spawn_enemies()
 	hud.setup(player, camera_rig, _enemies)
 	hud.set_level_text(Cfg.get_level_name())
@@ -175,6 +179,7 @@ func _ready() -> void:
 	_update_objective_text()
 	apply_quality(_quality, false)
 	_apply_cmdline_options()
+	_begin_scene_warmup()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -223,6 +228,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_tracers(delta)
 	if _lamps.is_empty():
 		return
 	_lamp_cull_timer -= delta
@@ -395,7 +401,7 @@ func _on_pistol_requested() -> void:
 
 func _on_taser_used(target: Node3D, from_position: Vector3, to_position: Vector3) -> void:
 	AudioManager.play_sfx("taser")
-	_spawn_tracer(from_position, to_position, Color(0.35, 0.95, 1.0, 1.0))
+	_play_tracer(from_position, to_position, Color(0.35, 0.95, 1.0, 1.0))
 	if hud.has_method("set_message"):
 		if target != null:
 			hud.call("set_message", "电击命中：敌人眩晕 4 秒", 2.4)
@@ -405,38 +411,112 @@ func _on_taser_used(target: Node3D, from_position: Vector3, to_position: Vector3
 
 func _on_pistol_fired(from_position: Vector3, to_position: Vector3) -> void:
 	AudioManager.play_sfx("pistol")
-	_spawn_tracer(from_position, to_position, Color(1.0, 0.78, 0.35, 1.0))
+	_play_tracer(from_position, to_position, Color(1.0, 0.78, 0.35, 1.0))
 	if hud.has_method("set_message"):
 		hud.call("set_message", "消音手枪开火：通缉 +1 星", 2.6)
 
 
-func _spawn_tracer(from_position: Vector3, to_position: Vector3, color: Color) -> void:
+## 电击/手枪弹道：提前创建并复用的网格与材质，避免开火瞬间临时建资源/编着色器造成卡顿。
+func _build_tracers() -> void:
+	_tracer_box = BoxMesh.new()
+	_tracer_box.size = Vector3(0.055, 0.055, 1.0)
+	_tracers.clear()
+	_tracer_times.clear()
+	for i in 4:
+		var color := Color(0.35, 0.95, 1.0, 1.0) if i < 2 else Color(1.0, 0.78, 0.35, 1.0)
+		var material := StandardMaterial3D.new()
+		material.albedo_color = color
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = 2.5
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.name = "Tracer_%d" % i
+		mesh_instance.mesh = _tracer_box
+		mesh_instance.material_override = material
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh_instance.visible = false
+		add_child(mesh_instance)
+		_tracers.append(mesh_instance)
+		_tracer_times.append(0.0)
+
+
+func _play_tracer(from_position: Vector3, to_position: Vector3, color: Color) -> void:
 	var direction := to_position - from_position
 	var length := direction.length()
-	if length <= 0.05:
+	if length <= 0.05 or _tracers.is_empty():
 		return
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = "Tracer"
-	var box := BoxMesh.new()
-	box.size = Vector3(0.055, 0.055, length)
-	mesh_instance.mesh = box
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.emission_enabled = true
-	material.emission = color
-	material.emission_energy_multiplier = 2.5
-	mesh_instance.material_override = material
-	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mesh_instance)
+	var slot := 0
+	var best_time := INF
+	for i in range(_tracers.size()):
+		if _tracer_times[i] <= 0.0:
+			slot = i
+			break
+		if _tracer_times[i] < best_time:
+			best_time = _tracer_times[i]
+			slot = i
+	var mesh_instance: MeshInstance3D = _tracers[slot]
+	var material := mesh_instance.material_override as StandardMaterial3D
+	if material != null:
+		material.albedo_color = color
+		material.emission = color
+	mesh_instance.scale = Vector3(1.0, 1.0, length)
+	mesh_instance.visible = true
 	mesh_instance.global_position = (from_position + to_position) * 0.5
 	var target_dir := direction.normalized()
 	if absf(target_dir.dot(Vector3.UP)) < 0.98:
 		mesh_instance.look_at(mesh_instance.global_position + target_dir, Vector3.UP)
 	else:
 		mesh_instance.rotation.x = PI * 0.5
-	var timer := get_tree().create_timer(0.14)
-	timer.timeout.connect(mesh_instance.queue_free)
+	_tracer_times[slot] = 0.12
+
+
+func _update_tracers(delta: float) -> void:
+	for i in range(_tracers.size()):
+		if _tracer_times[i] <= 0.0:
+			continue
+		_tracer_times[i] -= delta
+		if _tracer_times[i] <= 0.0:
+			_tracers[i].visible = false
+
+
+## 首帧隐藏预热：把很少用到的瞬态效果（弹道、石子冲击环）先提交一次渲染，
+## 并在 Web 端等首帧稳定后再撤掉 HTML 加载遮罩，避免“刚进去卡一下”。
+func _begin_scene_warmup() -> void:
+	_prewarm_transient_effects(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_prewarm_transient_effects(false)
+	await get_tree().create_timer(0.55).timeout
+	_hide_web_loading()
+
+
+func _prewarm_transient_effects(show_effects: bool) -> void:
+	var origin := player.global_position if player != null else Vector3.ZERO
+	if _stone_impact_ring != null:
+		_stone_impact_ring.visible = show_effects
+		if show_effects:
+			_stone_impact_ring.position = Vector3(origin.x, 0.07, origin.z)
+			_stone_impact_ring.scale = Vector3(0.4, 1.0, 0.4)
+			if _stone_impact_material != null:
+				_stone_impact_material.albedo_color = Color(0.55, 0.9, 1.0, 0.01)
+	for i in range(_tracers.size()):
+		var tracer := _tracers[i]
+		tracer.visible = show_effects
+		if show_effects:
+			tracer.scale = Vector3(0.5, 0.5, 0.2)
+			tracer.global_position = origin + Vector3(0.0, 0.65 + 0.05 * i, 0.0)
+		_tracer_times[i] = 0.0
+
+
+func _hide_web_loading() -> void:
+	if not OS.has_feature("web"):
+		return
+	if not Engine.has_singleton("JavaScriptBridge"):
+		return
+	var bridge: Object = Engine.get_singleton("JavaScriptBridge")
+	if bridge != null:
+		bridge.call("eval", "window.qxHideLoading && window.qxHideLoading();")
 
 
 func _on_landmine_exploded(world_position: Vector3, player_hit: bool) -> void:

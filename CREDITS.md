@@ -54,6 +54,7 @@
 
 - 文件：`assets/ui/heart_full.png`、`assets/ui/heart_half.png`、`assets/ui/heart_empty.png`、`assets/ui/item_small_medkit.png`、`assets/ui/item_large_medkit.png`
 - 生成：`tools/generate_ui_icons.py`（Python + Pillow 程序绘制，4× 超采样；心形满/半/空三态 + 5 格背包的小药包/大药包图标）
+- 生成：`tools/generate_menu_art.py`（Python + NumPy + Pillow 程序化绘制）→ `assets/ui/menu_hero.png`（主菜单左侧场景插图，760×760）与 `assets/ui/loading_art.png`（关卡/随机地图加载遮罩背景，1600×900，并由 `tools/subset_font.py` 以 base64 内嵌到 `export/web_shell.html`）；均为项目原创 CC0。
 - 用途：HUD 顶部生命值显示（3 颗心，按半心扣血）与 5 格背包中的药品图标；项目原创，不含第三方素材。
 - 许可证：CC0 1.0 Universal（项目原创贡献）— 见 `licenses/Project-Generated-CC0.txt`
 
@@ -67,9 +68,15 @@
 
 ## 音效 / 音乐
 
-### 程序合成音效与背景音乐（0.5 引入，2027-01-02）
+### 程序合成音效（0.5 引入，2027-01-02）
 
-- 文件：`assets/audio/sfx/*.wav`（23 个短音效：脚步 3 种、警觉/发现、追击/搜索、通缉升星/消星、电击器、消音手枪、地雷爆炸、石子投掷/落地、普通拾取/装备拾取、躲藏/出柜、眩晕、目标收集、胜利、失败、UI 点击）；`assets/audio/music/music_menu.wav`、`assets/audio/music/music_game.wav`（各 20 秒，循环播放）
+- 文件：`assets/audio/sfx/*.wav`（23 个短音效：脚步 3 种、警觉/发现、追击/搜索、通缉升星/消星、电击器、消音手枪、地雷爆炸、石子投掷/落地、普通拾取/装备拾取、躲藏/出柜、眩晕、目标收集、胜利、失败、UI 点击）；旧版程序合成 `music_menu.wav`/`music_game.wav` 已移除
 - 生成：`tools/generate_audio.py`（Python + NumPy，固定随机种子程序合成，单声道 16-bit PCM、22050 Hz），全部为本项目原创，不含任何第三方采样
 - 许可证：CC0 1.0 Universal（项目原创贡献）— 见 `licenses/Project-Generated-CC0.txt`
+
+### 用户提供背景音乐（0.5 替换，2027-01-02）
+
+- 文件：`assets/audio/music/mission_theme.mp3`（约 2.8 MB，由用户通过聊天提供的原文件 `bfcee0ed711244f19ddbcd9f9accba08.mp3` 复制入库）
+- 用途：按用户要求直接替换原菜单/游戏背景音乐（`config/audio_config.gd` 中 `menu` 与 `game` 均指向该曲）
+- 授权说明：该文件由用户提供；如对外公开发布，请确认已获得原作者/权利方授权
 - 用途：由 `scripts/core/audio_manager.gd`（autoload `AudioManager`）统一播放；音量与静音设置由 `config/audio_config.gd` 管理并持久化到 `user://settings.cfg`；主菜单“音量”按钮循环 0/25/50/75/100%，M 键静音

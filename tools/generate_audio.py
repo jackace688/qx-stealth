@@ -339,10 +339,8 @@ def main() -> int:
         path = SFX_DIR / f"{name}.wav"
         save_wav(path, samples)
         print(f"[audio] {path.relative_to(ROOT).as_posix()} ({int(round(samples.size / SR * 1000))} ms)")
-    for name, samples in make_music().items():
-        path = MUSIC_DIR / f"{name}.wav"
-        save_wav(path, samples, 0.65)
-        print(f"[audio] {path.relative_to(ROOT).as_posix()} ({samples.size / SR:.1f} s)")
+    # 背景音乐已按用户 2027-01-02 要求替换为用户提供的 assets/audio/music/mission_theme.mp3，
+    # 这里不再生成旧的程序合成 BGM。
     return 0
 
 

@@ -4,13 +4,24 @@
 
 ## 当前状态
 
-- 当前版本：**0.3 通缉星级 1–5 星 + 0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人、主菜单动态背景）+ 0.5 画面/音效/生命物资/拆雷/5 格背包/随机危险区 + 第二轮卡顿根源优化（手推车玩法已整体移除）**（0.5 与 5★ 均需用户试玩/试听验收；详情见下方最新阶段记录）
+- 当前版本：**0.3 通缉星级 1–5 星 + 0.4 道具与武器 + 0.5 画面/音效/生命物资/拆雷/5 格背包/随机危险区/移除推车 + 主菜单改版/关卡加载插画/BGM 替换/第三轮流程度优化**（0.5 与 5★ 均需用户试玩/试听验收；详情见下方最新阶段记录）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
 - 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–5 星（5★ 2027-01-02 扩展，见下方记录；此前含 2027-01-02 门楣接缝/性能修复，提交 f1ab201 及之前 9b726cf）；0.4 道具与武器（含加载页、主菜单动态背景、难度方案 2）已实现并上线；0.5 模型与贴图升级第一批已上线；第二轮（门洞/门楣并入墙体合并网格 + 材质重做，提交 6eb6789）已实现并上线；0.5 音效与音量/静音设置已实现并上线（见下方 0.5 音效记录）；0.5 帧率优化已实现并上线（见下方性能优化记录）；0.5 流畅度修复已实现并导出（路灯固定灯池、地雷爆炸预热复用平滑特效与音效预加载、手工关地雷数据兼容，见下方记录）；0.3 通缉 5★ 扩展已实现并导出；0.5 手推车全向推动/无敌修复与危险区视觉重做已实现并导出（见下方记录）；以上 0.5 变更与 5★ 通缉均待用户试玩/试听验收；0.5 卡顿根源优化第二轮 + 推车玩法整体移除（2027-01-02 按用户 m06853）已实现并导出（见下方记录）
-- 下一步：用户试玩 0.5 新内容（拆雷、5 格背包、随机危险区、生命/物资柜/药包、移除推车后的关卡与随机图、模型贴图、音效与流畅度，以及 5★ 通缉全流程），反馈问题；0.5 后续手机体验、画面进一步打磨（可选独立石拱大门/倒角装饰等）与新道具按确认后的排期推进；新手引导不做；难度分级取消；手机真机帧率与触控完整流程仍需用户在手机上实测
+- 下一步：用户试玩 0.5 新内容（新主菜单、加载插画遮罩、替换后的 BGM、现有 0.5 全部玩法、流畅度与 5★ 通缉全流程），反馈问题；0.5 后续手机体验、画面进一步打磨与新内容按确认后的排期推进；新手引导不做；难度分级取消；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-02 0.5 主菜单改版 + 关卡加载插画 + BGM 替换 + 第三轮流程度优化（用户 m07085/86）
+
+- 需求（用户 m07085/86）：进图/随机图加载等待几秒画面尴尬，希望加插画；主菜单截图偏简陋，要求美化；使用用户提供的音频 `mission_theme.mp3` 替换音乐（只换一首即可）；同时继续优化进图/使用道具/走路时的偶发卡顿；本轮不需要助手反复自测。
+- 主菜单：`scenes/main.tscn` 重做为左右分栏（左：标题/副标题/标语/HeroFrame+`assets/ui/menu_hero.png`；右：HeaderLabel/开始行动/关卡列表/随机大地图/系统设置（画质、音量）/StatusLabel）；`scripts/main.gd` 重写，统一 `StyleBoxFlat` 按钮样式（默认/悬停/按下/焦点/禁用）、面板与插图边框、主菜单背景高画质流动/低画质静止、动态创建音量与关卡按钮、异步进入前 `await` 两帧并 `AudioManager.warmup_sfx()`；保留旧 getter 兼容。
+- 加载插图与遮罩：`export/web_shell.html` 新增 `#level-loading` 全屏遮罩（场景插画 `.ll-art`、标题/副标题/进度条/轮换提示、80ms 淡出、`prefers-reduced-motion` 兼容），暴露 `window.qxShowLoading(title,subtitle,tip)` / `window.qxHideLoading()`；`tools/subset_font.py` 将 `assets/ui/loading_art.png` 以 base64 注入 web_shell 并继续内嵌字体；`main.gd` 在进入关卡/随机图（含种子）时调用显示遮罩；`training_yard.gd` 预热首帧后再隐藏遮罩。
+- 原创美术：新增 `tools/generate_menu_art.py`（Python + NumPy + Pillow 程序化绘制），输出 `assets/ui/menu_hero.png`（760×760）与 `assets/ui/loading_art.png`（1600×900）；为项目原创 CC0，已写入 `CREDITS.md`。
+- BGM：`assets/audio/music/mission_theme.mp3`（用户提供，约 2.86 MB）替换并删除旧 `music_menu.wav`/`music_game.wav`；`config/audio_config.gd` 的 menu/game 均指向该曲（-11/-13 dB）；`AudioManager.warmup_sfx()` 预初始化 23 个音效播放流；`tools/generate_audio.py` 不再生成背景音乐；`CREDITS.md` 标注用户来源与授权提示。
+- 流畅度：`training_yard.gd` 增加 4 条预建弹道光束池（`_build_tracers/_play_tracer/_update_tracers`，替代开火时临时创建 BoxMesh/StandardMaterial3D/场景节点），`_begin_scene_warmup()` 隐藏预热瞬态效果两帧并在首帧后延迟 0.55s 隐藏网页遮罩；`stone_projectile.gd` 改用静态共享 `_shared_mesh/_shared_material`；`scene warmup` 仍保持既有无界面启动不报错。
+- 验证（按用户要求不做自动试玩/冒烟）：`tools/subset_font.py` 输出 899 字符 / 767 汉字 / 245,968 B；`Godot --headless --import` exit 0；主菜单与训练场 `--quit-after 5` 无界面启动 exit 0（仅既有退出清理警告）；Web 导出 exit 0，9 文件合计 40,920,170 B（index.html 716,016 B、index.js 282,807 B、index.pck 7,859,608 B、index.wasm 32,012,415 B 等，`GODOT_THREADS_ENABLED=false`）；无头 Chrome 打开本地构建 `http://127.0.0.1:8791/index.html?v=05final3`：分栏主菜单显示正常（`build/05final-menu2.png`），点击随机地图后真实加载遮罩显示随机种子与插图（`build/05final-random-loading.png`），随后进入随机地图（`build/05final-random2.png`）；临时脚本 `build/preview-eval.mjs` 与预览进程已清理/不入库。未做手机真机测试。
+- 提交与部署：代码提交 `<待补>`、文档提交 `<待补>`；Actions run `<待补>`（待写入）。
 
 ### 2027-01-02 0.5 手推车玩法整体移除 + 卡顿根源优化第二轮（用户 m06853）
 

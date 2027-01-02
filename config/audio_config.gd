@@ -1,6 +1,7 @@
 extends RefCounted
 ## 0.5 音频配置：音效事件表、背景音乐、音量档位与持久化设置。
-## 音效/音乐均为 tools/generate_audio.py 程序合成的原创素材（CC0），不依赖外部下载。
+## 音效为 tools/generate_audio.py 程序合成的原创素材（CC0）；
+## 背景音乐已按用户 2027-01-02 要求替换为用户提供的 mission_theme.mp3。
 
 const SETTINGS_PATH := "user://settings.cfg"
 const SETTINGS_SECTION := "audio"
@@ -34,8 +35,8 @@ const SFX: Dictionary = {
 }
 
 const MUSIC: Dictionary = {
-	"menu": {"path": "res://assets/audio/music/music_menu.wav", "volume_db": -12.0},
-	"game": {"path": "res://assets/audio/music/music_game.wav", "volume_db": -15.0},
+	"menu": {"path": "res://assets/audio/music/mission_theme.mp3", "volume_db": -11.0},
+	"game": {"path": "res://assets/audio/music/mission_theme.mp3", "volume_db": -13.0},
 }
 
 

@@ -16,6 +16,8 @@ var _music_streams: Dictionary = {}
 var _music_player: AudioStreamPlayer
 var _current_music := ""
 var _sfx_cursor := 0
+var _warmup_player: AudioStreamPlayer
+var _sfx_warmed := false
 
 
 func _ready() -> void:
@@ -30,6 +32,11 @@ func _ready() -> void:
 	_music_player.bus = "Master"
 	add_child(_music_player)
 	_music_player.finished.connect(_on_music_finished)
+
+	_warmup_player = AudioStreamPlayer.new()
+	_warmup_player.name = "SfxWarmupPlayer"
+	_warmup_player.bus = "Master"
+	add_child(_warmup_player)
 
 	for i in range(SFX_POOL_SIZE):
 		var player := AudioStreamPlayer.new()
@@ -66,6 +73,24 @@ func _exit_tree() -> void:
 		player.stop()
 	_sfx_streams.clear()
 	_music_streams.clear()
+
+
+## 首次播放前把这 23 个短音效的播放流各初始化一次（极低音量、立即停止），
+## 避免浏览器/工作线程在第一次电击、开枪、爆炸时才创建音频播放实例造成顿卡。
+func warmup_sfx() -> void:
+	if _sfx_warmed or _warmup_player == null:
+		return
+	_sfx_warmed = true
+	for event_key in AudioCfg.SFX:
+		var entry: Dictionary = AudioCfg.SFX[event_key]
+		var stream: AudioStream = _get_sfx_stream(String(event_key), String(entry.get("path", "")))
+		if stream == null:
+			continue
+		_warmup_player.stream = stream
+		_warmup_player.volume_db = -80.0
+		_warmup_player.play()
+		_warmup_player.stop()
+	_warmup_player.stream = null
 
 
 ## 播放一个短音效；volume_offset_db 为相对配置音量的偏移（dB）。
@@ -177,6 +202,8 @@ func _get_music_stream(track: String, path: String) -> AudioStream:
 		_music_streams[track] = null
 		return null
 	var stream := load(path) as AudioStream
+	if stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = true
 	_music_streams[track] = stream
 	return stream
 

@@ -26,6 +26,7 @@ SOURCE_FONT = ROOT / "tools" / "font_source" / "NotoSansSC-Regular.otf"
 OUTPUT_FONT = ROOT / "assets" / "fonts" / "NotoSansSC-Subset.otf"
 CHARSET_FILE = ROOT / "tools" / "font_charset.txt"
 HTML_SHELL = ROOT / "export" / "web_shell.html"
+LOADING_ART = ROOT / "assets" / "ui" / "loading_art.png"
 SCAN_SUFFIXES = {".gd", ".tscn", ".tres", ".json", ".csv", ".html"}
 SKIP_DIRS = {".git", ".godot", "build", "tools"}
 
@@ -86,6 +87,7 @@ def main() -> int:
         font.close()
 
     embed_font_in_web_shell()
+    embed_loading_art_in_web_shell()
 
     cjk = sum(1 for ch in charset if "\u4e00" <= ch <= "\u9fff")
     print(f"[subset] 字符总数 {len(charset)}（汉字 {cjk}）")
@@ -116,6 +118,30 @@ def embed_font_in_web_shell() -> None:
     )
     HTML_SHELL.write_text(pattern.sub(lambda _m: css, html, count=1), encoding="utf-8", newline="\n")
     print(f"[subset] 已把字体内嵌到 {HTML_SHELL.relative_to(ROOT).as_posix()}")
+
+
+def embed_loading_art_in_web_shell() -> None:
+    """把随机地图/关卡加载插图内嵌到自定义 Web 外壳（避免额外请求与首帧闪烁）。"""
+    if not HTML_SHELL.is_file():
+        return
+    if not LOADING_ART.is_file():
+        print(f"[subset] 警告：找不到加载插图 {LOADING_ART}，未内嵌", file=sys.stderr)
+        return
+    html = HTML_SHELL.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"/\*__LOADING_ART_START__\*/.*?/\*__LOADING_ART_END__\*/",
+        re.DOTALL,
+    )
+    if not pattern.search(html):
+        print("[subset] 警告：web_shell.html 缺少加载插图标记，未内嵌", file=sys.stderr)
+        return
+    encoded = base64.b64encode(LOADING_ART.read_bytes()).decode("ascii")
+    css = (
+        "/*__LOADING_ART_START__*/.ll-art { background-image: url(data:image/png;base64,"
+        f"{encoded}); }}/*__LOADING_ART_END__*/"
+    )
+    HTML_SHELL.write_text(pattern.sub(lambda _m: css, html, count=1), encoding="utf-8", newline="\n")
+    print(f"[subset] 已把加载插图内嵌到 {HTML_SHELL.relative_to(ROOT).as_posix()}")
 
 
 if __name__ == "__main__":
