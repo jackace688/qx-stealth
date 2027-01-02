@@ -78,10 +78,12 @@ var _vision_exclude: Array[RID] = []
 var _stunned := false
 var _stun_timer := 0.0
 var _defeated := false
+var _reinforcement := false
 
 var _alert_ui: Node3D = null
 var _alert_bar_fill: MeshInstance3D = null
 var _alert_icon: Label3D = null
+var _reinforcement_label: Label3D = null
 
 
 func _ready() -> void:
@@ -325,6 +327,21 @@ func _setup_alert_ui() -> void:
 	_alert_icon.render_priority = 3
 	_alert_ui.add_child(_alert_icon)
 
+	_reinforcement_label = Label3D.new()
+	_reinforcement_label.name = "ReinforcementLabel"
+	_reinforcement_label.text = "增援"
+	_reinforcement_label.font = load(Cfg.ALERT_ICON_FONT_PATH) as Font
+	_reinforcement_label.font_size = 34
+	_reinforcement_label.pixel_size = 0.0046
+	_reinforcement_label.outline_size = 8
+	_reinforcement_label.outline_modulate = Color(0.02, 0.03, 0.05, 0.9)
+	_reinforcement_label.modulate = Color(1.0, 0.34, 0.28, 1.0)
+	_reinforcement_label.no_depth_test = true
+	_reinforcement_label.position = Vector3(0.0, Cfg.ALERT_ICON_OFFSET_Y + 0.48, 0.01)
+	_reinforcement_label.render_priority = 4
+	_reinforcement_label.visible = false
+	_alert_ui.add_child(_reinforcement_label)
+
 
 func _orient_alert_ui() -> void:
 	if _alert_ui == null:
@@ -352,7 +369,8 @@ func _check_vision() -> bool:
 	if _is_player_hidden():
 		_vision_status = "躲藏中"
 		return false
-	if _last_player_distance > Cfg.VIEW_DISTANCE:
+	var view_distance: float = _get_view_distance()
+	if _last_player_distance > view_distance:
 		_vision_status = "距离外"
 		return false
 	if _last_player_distance > 0.001:
@@ -431,7 +449,7 @@ func _update_alert(delta: float) -> void:
 	if state == State.DISCOVERED or state == State.CHASE:
 		_set_alert_value(1.0)
 	elif _can_see_player and player != null and is_instance_valid(player):
-		var t: float = clampf(inverse_lerp(Cfg.VIEW_NEAR_DISTANCE, Cfg.VIEW_DISTANCE, _last_player_distance), 0.0, 1.0)
+		var t: float = clampf(inverse_lerp(Cfg.VIEW_NEAR_DISTANCE, _get_view_distance(), _last_player_distance), 0.0, 1.0)
 		var fill_time: float = lerpf(Cfg.ALERT_FILL_TIME_NEAR, Cfg.ALERT_FILL_TIME_FAR, t)
 		var rise_rate: float = 1.0 / maxf(fill_time, 0.001)
 		if _is_player_crouching():
@@ -698,6 +716,7 @@ func _update_movement(delta: float) -> void:
 	_facing_yaw = lerp_angle(_facing_yaw, target_facing, clampf(Cfg.TURN_SPEED * delta, 0.0, 1.0))
 	model.rotation.y = _facing_yaw
 
+	move_speed *= AlertManager.get_enemy_speed_multiplier()
 	var target_velocity := desired_dir * move_speed
 	var accel: float = Cfg.MOVE_ACCELERATION if target_velocity.length_squared() > 0.0001 else Cfg.MOVE_DECELERATION
 	velocity.x = move_toward(velocity.x, target_velocity.x, accel * delta)
@@ -789,6 +808,7 @@ func _rebuild_vision_visuals() -> void:
 	var center := Vector3(global_position.x, Cfg.VISION_PLANE_HEIGHT, global_position.z)
 	var eye := global_position + Vector3(0.0, Cfg.VIEW_EYE_HEIGHT, 0.0)
 	var half_angle: float = deg_to_rad(Cfg.VIEW_HALF_ANGLE_DEGREES)
+	var view_distance: float = _get_view_distance()
 	if _vision_query == null:
 		_vision_exclude = [get_rid()]
 		if Cfg.VIEW_EXCLUDE_PLAYER and player != null and is_instance_valid(player) and player is CollisionObject3D:
@@ -804,7 +824,7 @@ func _rebuild_vision_visuals() -> void:
 		var fraction: float = float(i) / float(ray_count)
 		var angle: float = _facing_yaw - half_angle + 2.0 * half_angle * fraction
 		var dir := Vector3(sin(angle), 0.0, cos(angle))
-		var full_end := Vector3(center.x + dir.x * Cfg.VIEW_DISTANCE, Cfg.VISION_PLANE_HEIGHT, center.z + dir.z * Cfg.VIEW_DISTANCE)
+		var full_end := Vector3(center.x + dir.x * view_distance, Cfg.VISION_PLANE_HEIGHT, center.z + dir.z * view_distance)
 		var end := full_end
 		if space != null:
 			_vision_query.from = eye
@@ -814,7 +834,7 @@ func _rebuild_vision_visuals() -> void:
 				var hit_pos: Vector3 = hit["position"]
 				var dx: float = hit_pos.x - center.x
 				var dz: float = hit_pos.z - center.z
-				var hit_dist: float = clampf(dx * dir.x + dz * dir.z, 0.05, Cfg.VIEW_DISTANCE)
+				var hit_dist: float = clampf(dx * dir.x + dz * dir.z, 0.05, view_distance)
 				end = Vector3(center.x + dir.x * hit_dist, Cfg.VISION_PLANE_HEIGHT, center.z + dir.z * hit_dist)
 		points.append(end)
 		_vision_ray_ends.append(end)
@@ -896,6 +916,26 @@ func set_vision_phase_offset(offset_seconds: float) -> void:
 	_vision_timer = _vision_phase
 
 
+func set_reinforcement(value: bool) -> void:
+	_reinforcement = value
+	if _reinforcement_label != null:
+		_reinforcement_label.visible = value
+
+
+func is_reinforcement() -> bool:
+	return _reinforcement
+
+
+func _get_view_distance() -> float:
+	return Cfg.VIEW_DISTANCE * AlertManager.get_enemy_vision_multiplier()
+
+
+func refresh_vision_visuals_now() -> void:
+	_force_vision_refresh = true
+	_vision_timer = _vision_phase
+	_refresh_vision_visuals()
+
+
 func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points: Array, player_node: Node3D) -> void:
 	player = player_node
 	_patrol_points.clear()
@@ -930,6 +970,9 @@ func configure(start_position: Vector3, start_yaw_degrees: float, patrol_points:
 	_stunned = false
 	_stun_timer = 0.0
 	_defeated = false
+	_reinforcement = false
+	if _reinforcement_label != null:
+		_reinforcement_label.visible = false
 	capture_progress_changed.emit(0.0)
 	_can_see_player = false
 	_sight_query = null

@@ -25,6 +25,7 @@ const HazardCfg = preload("res://config/hazard_config.gd")
 const EquipmentPickupScript = preload("res://scripts/items/equipment_pickup.gd")
 const LandmineScript = preload("res://scripts/game/landmine.gd")
 const EnemyCfg = preload("res://config/enemy_config.gd")
+const WantedCfg = preload("res://config/wanted_config.gd")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
@@ -74,6 +75,8 @@ var _target_pickup_radius := 1.05
 var _target_name := "情报芯片"
 var _stone_counter := 0
 var _last_wanted_level := 0
+var _enemies_root: Node3D = null
+var _reinforcement_enemies: Array = []
 
 
 func _ready() -> void:
@@ -138,6 +141,8 @@ func _ready() -> void:
 	if not player.stunned_changed.is_connected(_on_player_stunned_changed):
 		player.stunned_changed.connect(_on_player_stunned_changed)
 	_last_wanted_level = AlertManager.get_wanted_level()
+	if _extraction != null and _extraction.has_method("set_locked"):
+		_extraction.call("set_locked", AlertManager.is_extraction_locked())
 	AudioManager.play_music("game")
 	_update_objective_text()
 	apply_quality(_quality, false)
@@ -168,7 +173,10 @@ func _physics_process(delta: float) -> void:
 	_player_in_extraction = bool(_extraction.call("contains_point", player.global_position))
 	if _player_in_extraction != was_inside:
 		_update_objective_text()
-	if bool(_target_item.call("is_collected")) and _player_in_extraction:
+		if _player_in_extraction and bool(_target_item.call("is_collected")) and AlertManager.is_extraction_locked():
+			if hud.has_method("set_message"):
+				hud.call("set_message", "撤离点封锁中：通缉降至 4★ 后才能撤离", 2.8)
+	if bool(_target_item.call("is_collected")) and _player_in_extraction and not AlertManager.is_extraction_locked():
 		_on_victory()
 
 
@@ -548,7 +556,10 @@ func _update_objective_text() -> void:
 	if hud == null or _target_item == null:
 		return
 	if bool(_target_item.call("is_collected")):
-		hud.set_objective_text("前往撤离点")
+		if AlertManager.is_extraction_locked():
+			hud.set_objective_text("甩开通缉，等待撤离点解除封锁")
+		else:
+			hud.set_objective_text("前往撤离点")
 	elif _player_in_extraction:
 		hud.set_objective_text("先取得%s，再前往撤离点" % _target_name)
 	else:
@@ -1455,26 +1466,23 @@ func _place_player() -> void:
 
 
 func _spawn_enemies() -> void:
-	var enemies_root := Node3D.new()
-	enemies_root.name = "Enemies"
-	add_child(enemies_root)
+	_enemies_root = Node3D.new()
+	_enemies_root.name = "Enemies"
+	add_child(_enemies_root)
 	var enemy_list: Array = _level.get("enemies", [])
 	for i in enemy_list.size():
 		var spawn_data: Dictionary = enemy_list[i]
 		if not spawn_data.has("position") or not spawn_data.has("patrol_points"):
 			continue
 		var enemy: Node = EnemyScene.instantiate()
-		enemies_root.add_child(enemy)
+		_enemies_root.add_child(enemy)
 		var start_pos: Vector3 = spawn_data["position"]
 		var start_yaw: float = float(spawn_data.get("yaw_degrees", 0.0))
 		var patrol: Array = spawn_data["patrol_points"]
 		enemy.call("configure", start_pos, start_yaw, patrol, player)
 		if enemy.has_method("set_vision_phase_offset"):
 			enemy.call("set_vision_phase_offset", float(i) * EnemyCfg.VISION_PHASE_STEP)
-		if enemy.has_signal("captured_player"):
-			enemy.connect("captured_player", _on_enemy_captured)
-		if enemy.has_signal("state_changed"):
-			enemy.connect("state_changed", _on_enemy_state_changed)
+		_connect_enemy_signals(enemy)
 		_enemies.append(enemy)
 
 
@@ -1495,7 +1503,27 @@ func _on_wanted_level_changed(level: int) -> void:
 		AudioManager.play_sfx("wanted_up")
 	elif level <= 0 and _last_wanted_level > 0:
 		AudioManager.play_sfx("wanted_clear")
+	elif level < _last_wanted_level and level > 0:
+		AudioManager.play_sfx("pickup")
+	var previous_level := _last_wanted_level
 	_last_wanted_level = level
+	if _extraction != null and _extraction.has_method("set_locked"):
+		_extraction.call("set_locked", AlertManager.is_extraction_locked())
+	if level <= 0:
+		_remove_reinforcements()
+	else:
+		_ensure_reinforcements(level)
+	_update_objective_text()
+	_refresh_enemy_vision_visuals()
+	if hud.has_method("set_message"):
+		if level >= WantedCfg.MAX_STARS:
+			hud.call("set_message", "全城通缉！撤离点暂时封锁，10 秒未被发现后降至 4★", 3.4)
+		elif previous_level >= WantedCfg.MAX_STARS and level == WantedCfg.FIVE_STAR_DEESCALATE_TO:
+			hud.call("set_message", "通缉降至 4★，撤离点封锁解除", 3.0)
+		elif level == WantedCfg.EXTRACTION_LOCK_STAR - 1 and previous_level < level:
+			hud.call("set_message", "4★ 通缉：增援警力已出动！", 2.8)
+		elif level <= 0 and previous_level > 0:
+			hud.call("set_message", "已摆脱通缉", 2.2)
 
 
 func _on_player_hidden_changed(hidden: bool) -> void:
@@ -1507,8 +1535,141 @@ func _on_player_stunned_changed(stunned: bool) -> void:
 		AudioManager.play_sfx("stun")
 
 
+func _connect_enemy_signals(enemy: Node) -> void:
+	if enemy.has_signal("captured_player"):
+		enemy.connect("captured_player", _on_enemy_captured)
+	if enemy.has_signal("state_changed"):
+		enemy.connect("state_changed", _on_enemy_state_changed)
+
+
+func _refresh_enemy_vision_visuals() -> void:
+	for enemy in _enemies:
+		if enemy != null and is_instance_valid(enemy) and enemy.has_method("refresh_vision_visuals_now"):
+			enemy.call("refresh_vision_visuals_now")
+
+
+func _cleanup_reinforcement_tracking() -> void:
+	for i in range(_reinforcement_enemies.size() - 1, -1, -1):
+		var enemy = _reinforcement_enemies[i]
+		if enemy == null or not is_instance_valid(enemy) or enemy.is_queued_for_deletion():
+			_reinforcement_enemies.remove_at(i)
+
+
+func _ensure_reinforcements(level: int) -> void:
+	if _enemies_root == null or level < WantedCfg.EXTRACTION_LOCK_STAR - 1:
+		return
+	_cleanup_reinforcement_tracking()
+	var target_count: int = WantedCfg.REINFORCEMENTS_AT_FIVE_STARS if level >= WantedCfg.MAX_STARS else WantedCfg.REINFORCEMENTS_AT_FOUR_STARS
+	var live_enemy_count := 0
+	for enemy in _enemies:
+		if enemy != null and is_instance_valid(enemy) and not enemy.is_queued_for_deletion():
+			live_enemy_count += 1
+	while _reinforcement_enemies.size() < target_count and live_enemy_count < WantedCfg.MAX_TOTAL_ENEMIES:
+		var spawn: Dictionary = _pick_reinforcement_spawn()
+		if spawn.is_empty():
+			break
+		_spawn_reinforcement(spawn)
+		live_enemy_count += 1
+
+
+func _spawn_reinforcement(spawn: Dictionary) -> Node:
+	var enemy: Node = EnemyScene.instantiate()
+	_enemies_root.add_child(enemy)
+	enemy.call("configure", spawn["position"], float(spawn.get("yaw_degrees", 0.0)), spawn["patrol_points"], player)
+	if enemy.has_method("set_reinforcement"):
+		enemy.call("set_reinforcement", true)
+	if enemy.has_method("set_vision_phase_offset"):
+		enemy.call("set_vision_phase_offset", float(_enemies.size()) * EnemyCfg.VISION_PHASE_STEP)
+	_connect_enemy_signals(enemy)
+	_enemies.append(enemy)
+	_reinforcement_enemies.append(enemy)
+	if AlertManager.get_wanted_level() >= 2 and AlertManager.has_shared_last_seen() and enemy.has_method("order_search"):
+		enemy.call("order_search", AlertManager.get_shared_last_seen(), AlertManager.get_wanted_level() >= 3)
+	if enemy.has_method("refresh_vision_visuals_now"):
+		enemy.call("refresh_vision_visuals_now")
+	return enemy
+
+
+func _pick_reinforcement_spawn() -> Dictionary:
+	if _level.is_empty() or player == null:
+		return {}
+	var far_candidates: Array = []
+	var all_candidates: Array = []
+	var base_enemies: Array = _level.get("enemies", [])
+	for enemy_data_v in base_enemies:
+		if not enemy_data_v is Dictionary:
+			continue
+		var enemy_data: Dictionary = enemy_data_v
+		var route: Array = []
+		for point_v in enemy_data.get("patrol_points", []):
+			if point_v is Vector3:
+				route.append(point_v)
+		if route.is_empty() and enemy_data.has("position"):
+			route.append(enemy_data["position"])
+		if route.is_empty():
+			continue
+		for start_index in range(route.size()):
+			var start_point: Vector3 = route[start_index]
+			var player_distance := _flat_distance(start_point, player.global_position)
+			if player_distance < WantedCfg.REINFORCEMENT_HARD_MIN_PLAYER_DISTANCE:
+				continue
+			var rotated_route: Array = []
+			for offset in range(route.size()):
+				rotated_route.append(route[(start_index + offset) % route.size()])
+			var yaw_degrees := 0.0
+			if rotated_route.size() > 1:
+				var next_point: Vector3 = rotated_route[1]
+				yaw_degrees = rad_to_deg(atan2(next_point.x - start_point.x, next_point.z - start_point.z))
+			var candidate: Dictionary = {
+				"position": Vector3(start_point.x, 0.05, start_point.z),
+				"yaw_degrees": yaw_degrees,
+				"patrol_points": rotated_route,
+				"player_distance": player_distance,
+			}
+			all_candidates.append(candidate)
+			if player_distance >= WantedCfg.REINFORCEMENT_MIN_PLAYER_DISTANCE:
+				far_candidates.append(candidate)
+	var pool: Array = far_candidates if not far_candidates.is_empty() else all_candidates
+	if pool.is_empty():
+		return {}
+	pool.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["player_distance"]) > float(b["player_distance"])
+	)
+	for candidate in pool:
+		if not _is_reinforcement_spawn_clear(candidate["position"]):
+			continue
+		return candidate
+	return {}
+
+
+func _is_reinforcement_spawn_clear(position: Vector3) -> bool:
+	for enemy in _enemies:
+		if enemy == null or not is_instance_valid(enemy) or enemy.is_queued_for_deletion():
+			continue
+		if _flat_distance(position, enemy.global_position) < WantedCfg.REINFORCEMENT_MIN_ENEMY_DISTANCE:
+			return false
+	return true
+
+
+func _remove_reinforcements() -> void:
+	for enemy in _reinforcement_enemies:
+		if enemy != null and is_instance_valid(enemy):
+			_enemies.erase(enemy)
+			AlertManager.unregister_enemy(enemy)
+			enemy.queue_free()
+	_reinforcement_enemies.clear()
+
+
 func get_enemies() -> Array:
 	return _enemies
+
+
+func get_reinforcement_count() -> int:
+	var count := 0
+	for enemy in _reinforcement_enemies:
+		if enemy != null and is_instance_valid(enemy) and not enemy.is_queued_for_deletion():
+			count += 1
+	return count
 
 
 func _get_textured_material(

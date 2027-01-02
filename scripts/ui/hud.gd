@@ -452,14 +452,18 @@ func _update_wanted_ui(delta: float) -> void:
 			_wanted_blink_timer -= WantedCfg.BLINK_INTERVAL
 			_wanted_blink_on = not _wanted_blink_on
 		star_color = WantedCfg.COLOR_STAR_COUNTDOWN if _wanted_blink_on else WantedCfg.COLOR_STAR_COUNTDOWN_DIM
-		timer_text = "%.1f 秒" % maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
+		var remaining: float = maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
+		if level >= WantedCfg.MAX_STARS:
+			timer_text = "%.1f 秒后降至 4★" % remaining
+		else:
+			timer_text = "%.1f 秒后消星" % remaining
 		timer_color = WantedCfg.COLOR_COUNTDOWN_TEXT
 	else:
 		_wanted_blink_timer = 0.0
 		_wanted_blink_on = true
-		star_color = WantedCfg.COLOR_STAR
-		timer_text = "追捕中"
-		timer_color = WantedCfg.COLOR_STAR
+		star_color = WantedCfg.COLOR_STAR_MAX if level >= WantedCfg.MAX_STARS else WantedCfg.COLOR_STAR
+		timer_text = "全城通缉" if level >= WantedCfg.MAX_STARS else "追捕中"
+		timer_color = WantedCfg.COLOR_STAR_MAX if level >= WantedCfg.MAX_STARS else WantedCfg.COLOR_STAR
 	if star_color != _wanted_last_star_color:
 		_wanted_last_star_color = star_color
 		_wanted_stars_label.add_theme_color_override("font_color", star_color)
@@ -615,8 +619,18 @@ func _update_debug_text() -> void:
 	if wanted_level > 0:
 		if AlertManager.is_wanted_countdown_active():
 			wanted_line += "   倒计时 %.1f 秒" % maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
+		elif wanted_level >= WantedCfg.MAX_STARS:
+			wanted_line += "   全城通缉"
 		else:
 			wanted_line += "   追捕中"
+		if wanted_level >= 4:
+			var reinforcement_count := 0
+			for enemy in _enemies:
+				if enemy != null and is_instance_valid(enemy) and enemy.has_method("is_reinforcement") and bool(enemy.call("is_reinforcement")):
+					reinforcement_count += 1
+			wanted_line += "   增援 %d 名" % reinforcement_count
+		if AlertManager.is_extraction_locked():
+			wanted_line += "   撤离点封锁"
 	text += wanted_line + "\n"
 	if _debug_extra_text != "":
 		text += _debug_extra_text + "\n"
@@ -656,8 +670,12 @@ func _enemy_debug_text() -> String:
 		if enemy == null or not is_instance_valid(enemy) or not enemy.has_method("get_state_name"):
 			continue
 		index += 1
-		text += "敌人%d：%s   警觉 %d%%\n" % [
+		var reinforcement_tag := ""
+		if enemy.has_method("is_reinforcement") and bool(enemy.call("is_reinforcement")):
+			reinforcement_tag = "（增援）"
+		text += "敌人%d%s：%s   警觉 %d%%\n" % [
 			index,
+			reinforcement_tag,
 			String(enemy.call("get_state_name")),
 			int(enemy.call("get_alert_percent")),
 		]
@@ -833,7 +851,7 @@ func _build_ui() -> void:
 	_wanted_timer_label.name = "WantedTimer"
 	wanted_box.add_child(_wanted_timer_label)
 	_root.add_child(_wanted_panel)
-	_place(_wanted_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-160.0, 18.0, 320.0, 52.0))
+	_place(_wanted_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-230.0, 18.0, 460.0, 52.0))
 	_wanted_panel.visible = false
 
 	# 顶部居中：体力条

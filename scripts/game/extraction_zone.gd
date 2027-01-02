@@ -1,11 +1,13 @@
 extends Node3D
 ## 撤离区域：地面圆盘 + 光环 + 四角立柱 + 文字标签 + 点光源。
 ## 未取得目标时为待命色，目标到手后转为激活色；是否胜利由关卡脚本判定。
+## 5 星通缉期间可被关卡脚本临时封锁（红色警示 + 标签显示“封锁”）。
 ## 关卡脚本调用 configure(data) 传入每关的名称/半径/颜色/发光参数。
 
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 
 var _active := false
+var _locked := false
 var _ring_material: StandardMaterial3D
 var _post_material: StandardMaterial3D
 var _pad_material: StandardMaterial3D
@@ -15,6 +17,8 @@ var _radius := 1.35
 var _idle_color := Color(0.30, 0.82, 0.95, 1.0)
 var _active_color := Color(0.36, 1.0, 0.62, 1.0)
 var _emission_energy := 2.0
+const LOCKED_COLOR := Color(1.0, 0.28, 0.22, 1.0)
+const LOCKED_SUFFIX := "（封锁）"
 
 
 func configure(data: Dictionary) -> void:
@@ -41,6 +45,17 @@ func set_active(active: bool) -> void:
 
 func is_active() -> bool:
 	return _active
+
+
+func set_locked(locked: bool) -> void:
+	if _locked == locked:
+		return
+	_locked = locked
+	_apply_state()
+
+
+func is_locked() -> bool:
+	return _locked
 
 
 ## 只判断水平距离；玩家中心进入圈内才可撤离。
@@ -128,6 +143,9 @@ func _apply_state() -> void:
 		return
 	var color: Color = _active_color if _active else _idle_color
 	var energy: float = _emission_energy if _active else 1.1
+	if _locked:
+		color = LOCKED_COLOR
+		energy = maxf(_emission_energy * 1.15, 2.4)
 	_ring_material.emission = color
 	_ring_material.emission_energy_multiplier = energy
 	_post_material.emission = color
@@ -135,4 +153,5 @@ func _apply_state() -> void:
 	_pad_material.emission = color
 	_pad_material.emission_energy_multiplier = 0.25
 	if _label != null:
+		_label.text = "%s%s" % [_zone_name, LOCKED_SUFFIX] if _locked else _zone_name
 		_label.modulate = Color(color.r, color.g, color.b, 1.0).lightened(0.25)

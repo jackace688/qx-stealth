@@ -1,8 +1,9 @@
 extends Node
 ## 全局警戒与通缉管理器（autoload: AlertManager）：
 ## 1) 汇总敌人的最高警觉值 / 敌对敌人数；
-## 2) 0.3 通缉星级：1–3 星、脱离全部视线后的消星倒计时、再被看到恢复原星级、
-##    2 星共享最后目击位置并增强搜索、3 星全图敌人合围搜索、躲藏柜/换装加速消星。
+## 2) 通缉星级：1–5 星、脱离全部视线后的降星/消星倒计时、再被看到恢复原星级、
+##    2 星共享最后目击位置并增强搜索、3 星全图敌人合围搜索、躲藏柜/换装加速消星、
+##    5 星临时封锁撤离点并在 10 秒未被发现后降为 4 星。
 ## 所有数值来自 config/wanted_config.gd。
 
 signal wanted_level_changed(level: int)
@@ -21,6 +22,7 @@ var _has_shared_last_seen := false
 var _outfit_active := false
 var _enemy_was_chasing: Dictionary = {}
 var _escalation_armed := true
+var _deescalated_from_five := false
 
 
 func register_enemy(enemy: Node) -> void:
@@ -47,6 +49,7 @@ func clear() -> void:
 	_has_shared_last_seen = false
 	_outfit_active = false
 	_escalation_armed = true
+	_deescalated_from_five = false
 
 
 func get_enemy_count() -> int:
@@ -129,6 +132,10 @@ func update_wanted(delta: float, player_node: Node) -> void:
 			_pursuit_timer = 0.0
 			_escalation_armed = false
 			wanted_countdown_changed.emit(false)
+			if _deescalated_from_five and _wanted_level == WantedCfg.FIVE_STAR_DEESCALATE_TO:
+				# 5 星刚降为 4 星又被看到：立即恢复 5 星并重新封锁撤离点。
+				_set_wanted_level(WantedCfg.MAX_STARS)
+				_deescalated_from_five = false
 		elif newly_chasing and _escalation_armed:
 			_escalate_wanted()
 		if any_chasing:
@@ -157,7 +164,14 @@ func update_wanted(delta: float, player_node: Node) -> void:
 		speed *= WantedCfg.OUTFIT_COUNTDOWN_MULTIPLIER
 	_countdown_remaining -= delta * speed
 	if _countdown_remaining <= 0.0:
-		_clear_wanted()
+		if _wanted_level >= WantedCfg.MAX_STARS:
+			# 5 星只要连续 10 秒未被发现就降为 4 星并解除封锁；随后按 4 星继续倒计时。
+			_set_wanted_level(WantedCfg.FIVE_STAR_DEESCALATE_TO)
+			_deescalated_from_five = true
+			_countdown_active = true
+			_countdown_remaining = get_countdown_seconds_for(_wanted_level)
+		else:
+			_clear_wanted()
 
 
 func _escalate_wanted() -> void:
@@ -195,6 +209,7 @@ func _set_wanted_level(level: int) -> void:
 	_wanted_level = clamped
 	_countdown_remaining = get_countdown_seconds_for(_wanted_level)
 	_pursuit_timer = 0.0
+	_deescalated_from_five = false
 	wanted_level_changed.emit(_wanted_level)
 	if _wanted_level >= 2 and _has_shared_last_seen:
 		_broadcast_shared_search()
@@ -210,6 +225,7 @@ func _clear_wanted() -> void:
 	_shared_last_seen = Vector3.ZERO
 	_enemy_was_chasing.clear()
 	_escalation_armed = true
+	_deescalated_from_five = false
 	if had_level:
 		wanted_level_changed.emit(0)
 	wanted_countdown_changed.emit(false)
@@ -271,6 +287,27 @@ func get_search_scan_half_angle_multiplier() -> float:
 
 func get_search_scan_speed_multiplier() -> float:
 	return _get_level_multiplier(WantedCfg.SEARCH_SCAN_SPEED_MULTIPLIERS)
+
+
+## 4/5 星增援与 5 星强化读取接口。
+func get_enemy_vision_multiplier() -> float:
+	if _wanted_level >= WantedCfg.MAX_STARS:
+		return WantedCfg.FIVE_STAR_ENEMY_VISION_MULTIPLIER
+	return 1.0
+
+
+func get_enemy_speed_multiplier() -> float:
+	if _wanted_level >= WantedCfg.MAX_STARS:
+		return WantedCfg.FIVE_STAR_ENEMY_SPEED_MULTIPLIER
+	return 1.0
+
+
+func is_extraction_locked() -> bool:
+	return _wanted_level >= WantedCfg.EXTRACTION_LOCK_STAR
+
+
+func is_five_star_deescalated() -> bool:
+	return _deescalated_from_five
 
 
 func _get_level_multiplier(values: Array) -> float:
