@@ -32,6 +32,7 @@ const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
 const ENV_CRATE_SCENE := preload("res://assets/models/environment/crate.glb")
 const ENV_BARREL_SCENE := preload("res://assets/models/environment/barrel.glb")
 const ENV_BEAM_SCENE := preload("res://assets/models/environment/beveled_beam.glb")
+const ENV_LAMP_SCENE := preload("res://assets/models/environment/lamp.glb")
 const TEX_FLOOR := preload("res://assets/textures/floor_tiles.png")
 const TEX_WALL_PANEL := preload("res://assets/textures/wall_panel.png")
 const TEX_WALL_TOP := preload("res://assets/textures/wall_top.png")
@@ -1314,47 +1315,30 @@ func _add_lamp(parent: Node3D, lamp_name: String, data: Dictionary) -> void:
 	lamp.position = Vector3(post.x, 0.0, post.z)
 	parent.add_child(lamp)
 
-	var base := MeshInstance3D.new()
-	base.name = "Base"
-	var base_mesh := CylinderMesh.new()
-	base_mesh.top_radius = 0.16
-	base_mesh.bottom_radius = 0.22
-	base_mesh.height = 0.14
-	base_mesh.radial_segments = 8
-	base.mesh = base_mesh
-	base.material_override = _get_material(Color(0.10, 0.11, 0.14, 1.0), 0.75)
-	base.position = Vector3(0.0, 0.07, 0.0)
-	lamp.add_child(base)
-
-	var pole := MeshInstance3D.new()
-	pole.name = "Pole"
-	var pole_mesh := CylinderMesh.new()
-	pole_mesh.top_radius = 0.055
-	pole_mesh.bottom_radius = 0.075
-	pole_mesh.height = 2.0
-	pole_mesh.radial_segments = 8
-	pole.mesh = pole_mesh
-	pole.material_override = _get_material(Color(0.12, 0.14, 0.18, 1.0), 0.6)
-	pole.position = Vector3(0.0, 1.0, 0.0)
-	lamp.add_child(pole)
-
-	var head := MeshInstance3D.new()
-	head.name = "Head"
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.18
-	head_mesh.height = 0.28
-	head_mesh.radial_segments = 8
-	head_mesh.rings = 4
-	head.mesh = head_mesh
-	head.material_override = _get_emissive_material(color, 2.4)
-	head.position = Vector3(0.0, 2.1, 0.0)
-	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	lamp.add_child(head)
+	var model := ENV_LAMP_SCENE.instantiate() as Node3D
+	model.name = "Model"
+	lamp.add_child(model)
+	var metal_material := _get_textured_material(
+		"lamp_metal", Color(0.19, 0.20, 0.22, 1.0), 0.52, TEX_METAL_DRUM, 0.45, 1.25, false
+	)
+	var glass_color := Color(1.0, 0.72, 0.36, 1.0).lerp(color, 0.25)
+	var glass_material := _get_emissive_material(glass_color, 2.4)
+	_apply_lamp_materials(model, metal_material, glass_material)
 
 	_lamp_positions.append(Vector3(post.x, 0.0, post.z))
 	_lamp_colors.append(color)
 	_lamp_energies.append(float(data.get("energy", 1.2)))
 	_lamp_ranges.append(float(data.get("range", 6.0)))
+
+
+func _apply_lamp_materials(node: Node, metal_material: Material, glass_material: Material) -> void:
+	if node is GeometryInstance3D:
+		var is_glass := String(node.name).to_lower().contains("glass")
+		(node as GeometryInstance3D).material_override = glass_material if is_glass else metal_material
+		if is_glass:
+			(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_apply_lamp_materials(child, metal_material, glass_material)
 
 
 func _build_target_and_extraction() -> void:

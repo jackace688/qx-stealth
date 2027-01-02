@@ -4,6 +4,7 @@
   crate.glb        木质补给箱（1×1×1，原点在底面中心）
   barrel.glb       金属油桶（直径 1、高 1，原点在底面中心）
   beveled_beam.glb 带倒角的通用梁/门框件（1×1×1，原点在几何中心）
+  lamp.glb         石座铸铁路灯（高 2.5，原点在底面中心；含 LampMetal / LampGlass）
 用法：
   blender -b --python tools/blender/build_environment_kit.py
 """
@@ -94,6 +95,17 @@ def _add_torus(name, major_radius, minor_radius, location, major_segments=12, mi
     return obj
 
 
+def _add_sphere(name, radius, location, segments=8, ring_count=4):
+    bpy.ops.mesh.primitive_ico_sphere_add(radius=radius, subdivisions=1, location=location)
+    obj = bpy.context.active_object
+    obj.name = name
+    return obj
+
+
+def _rotate_z(obj, angle):
+    obj.rotation_euler[2] = angle
+
+
 def _join(objects, name, material):
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
@@ -118,6 +130,27 @@ def _export(obj, filename):
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
+    path = os.path.join(OUT_DIR, filename)
+    bpy.ops.export_scene.gltf(
+        filepath=path,
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_yup=True,
+        export_cameras=False,
+        export_lights=False,
+        export_normals=True,
+        export_texcoords=True,
+    )
+    print(f"exported {path} ({os.path.getsize(path)} bytes)")
+
+
+def _export_multi(objects, filename):
+    os.makedirs(OUT_DIR, exist_ok=True)
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
     path = os.path.join(OUT_DIR, filename)
     bpy.ops.export_scene.gltf(
         filepath=path,
@@ -190,10 +223,57 @@ def build_beam():
     _export(joined, "beveled_beam.glb")
 
 
+def build_lamp():
+    _reset_scene()
+    metal = _material("lamp_metal", (0.18, 0.19, 0.22, 1.0), 0.45, 0.52)
+    glass = _material("lamp_glass", (1.0, 0.74, 0.38, 1.0), 0.0, 0.32)
+    bsdf = glass.node_tree.nodes.get("Principled BSDF")
+    if bsdf is not None:
+        if "Emission Color" in bsdf.inputs:
+            bsdf.inputs["Emission Color"].default_value = (1.0, 0.68, 0.30, 1.0)
+        if "Emission Strength" in bsdf.inputs:
+            bsdf.inputs["Emission Strength"].default_value = 2.4
+
+    parts = []
+    # 八角石质底座 + 铁质收口
+    parts.append(_add_cylinder("Plinth", 0.25, 0.10, (0.0, 0.0, 0.05), vertices=8))
+    parts.append(_add_cylinder("PlinthStep", 0.20, 0.08, (0.0, 0.0, 0.14), vertices=8))
+    parts.append(_add_cone("BaseCollar", 0.16, 0.075, 0.14, (0.0, 0.0, 0.25), vertices=8))
+    parts.append(_add_torus("BaseRing", 0.095, 0.026, (0.0, 0.0, 0.34), major_segments=10))
+
+    # 带装饰节的锥形灯杆
+    parts.append(_add_cone("PostLower", 0.072, 0.050, 0.42, (0.0, 0.0, 0.55), vertices=8))
+    parts.append(_add_sphere("PostKnob", 0.075, (0.0, 0.0, 0.79)))
+    parts.append(_add_torus("PostRingLow", 0.060, 0.018, (0.0, 0.0, 0.86), major_segments=10))
+    parts.append(_add_cone("PostUpper", 0.050, 0.040, 0.72, (0.0, 0.0, 1.23), vertices=8))
+    parts.append(_add_torus("PostRingHigh", 0.055, 0.018, (0.0, 0.0, 1.62), major_segments=10))
+    parts.append(_add_cone("Capital", 0.050, 0.135, 0.18, (0.0, 0.0, 1.77), vertices=8))
+
+    # 六角灯笼：底框、竖肋、顶框、灯罩与宝顶
+    parts.append(_add_cylinder("LanternBase", 0.215, 0.055, (0.0, 0.0, 1.875), vertices=6))
+    glass_obj = _add_cone("LampGlass", 0.150, 0.190, 0.32, (0.0, 0.0, 2.06), vertices=6)
+    glass_obj.name = "LampGlass"
+    for i in range(6):
+        ang = i * math.pi / 3.0
+        rib = _add_box("Rib_%d" % i, (0.026, 0.026, 0.33), (0.175 * math.cos(ang), 0.175 * math.sin(ang), 2.06), 0.006)
+        _rotate_z(rib, ang)
+        parts.append(rib)
+    parts.append(_add_cylinder("LanternTop", 0.235, 0.050, (0.0, 0.0, 2.265), vertices=6))
+    parts.append(_add_cone("LanternRoof", 0.285, 0.070, 0.15, (0.0, 0.0, 2.365), vertices=6))
+    parts.append(_add_cone("LanternRoofTier", 0.105, 0.040, 0.06, (0.0, 0.0, 2.465), vertices=6))
+    parts.append(_add_sphere("Finial", 0.050, (0.0, 0.0, 2.525)))
+    parts.append(_add_cone("FinialTip", 0.030, 0.0, 0.10, (0.0, 0.0, 2.60), vertices=6))
+
+    metal_obj = _join(parts, "LampMetal", metal)
+    _assign_material(glass_obj, glass)
+    _export_multi([metal_obj, glass_obj], "lamp.glb")
+
+
 def main():
     build_crate()
     build_barrel()
     build_beam()
+    build_lamp()
     print("environment kit done")
 
 

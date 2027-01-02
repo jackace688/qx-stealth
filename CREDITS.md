@@ -52,9 +52,9 @@
 
 ### Blender 环境模型（GLB）
 
-- 文件：`assets/models/environment/crate.glb`、`barrel.glb`、`beveled_beam.glb`
-- 生成：`tools/blender/build_environment_kit.py`（Blender 5.3.1 无界面脚本；倒角、木箱板条/垫木/横档、油桶箍/肋环、倒角梁单元立方体）
-- 用途：木箱/木箱掩体、金属油桶、带倒角的屏障/立柱；碰撞体仍由 Godot 侧按关卡/生成器尺寸创建。门洞/门楣自 2027-01-02 第二轮起不再使用独立门框模型，而是直接并入 `scripts/game/training_yard.gd` 的 3D 合并墙体网格，保证墙顶、门楣与门洞侧壁无缝且无共面闪烁。
+- 文件：`assets/models/environment/crate.glb`、`barrel.glb`、`beveled_beam.glb`、`lamp.glb`
+- 生成：`tools/blender/build_environment_kit.py`（Blender 5.3.1 无界面脚本；倒角、木箱板条/垫木/横档、油桶箍/肋环、倒角梁单元立方体、石座铸铁灯笼路灯）
+- 用途：木箱/木箱掩体、金属油桶、带倒角的屏障/立柱、路灯（八角石座+收口环+装饰节锥形灯杆+六角灯笼框架/灯罩/宝顶，`LampMetal`/`LampGlass` 两个网格由 Godot 材质覆盖）；碰撞体仍由 Godot 侧按关卡/生成器尺寸创建。门洞/门楣自 2027-01-02 第二轮起不再使用独立门框模型，而是直接并入 `scripts/game/training_yard.gd` 的 3D 合并墙体网格，保证墙顶、门楣与门洞侧壁无缝且无共面闪烁。
 
 ## 音效 / 音乐
 
