@@ -20,7 +20,7 @@
 - 主菜单插图：`tools/generate_menu_art.py` 新增 `draw_menu_hero(img)`（1600×720 专用宽幅构图：暗色仓库、门洞暖灯、潜行特工背影、目标芯片与潜行路线、青色撤离环、背向视野扇区的守卫、木箱/油桶/路灯，主体位于安全区无裁切缺失）；`main()` 仅改主菜单输出，`loading_art.png` 生成逻辑与文件保持不变；重新生成 `assets/ui/menu_hero.png`（1600×720，227,607 B）；`CREDITS.md` 同步说明。
 - 文档：`ROADMAP.md` 顶部状态、0.3 规则/说明/条目、0.5 新条目与 `CREDITS.md` 同步更新。
 - 验证（按用户不反复自测要求，仅必要检查）：`python tools/subset_font.py` 输出 902 字符 / 770 汉字 / 246,892 B 并重新内嵌 `export/web_shell.html`；`Godot --headless --import` exit 0；主菜单 `--quit-after 20` 与训练场 `--quit-after 8 -- --seed=12345` 无界面启动均 exit 0（仅既有退出清理警告）；Web 导出 exit 0：9 个文件合计 40,965,386 B（`index.html` 717,248 B、`index.js` 282,807 B、`index.pck` 7,903,592 B、`index.wasm` 32,012,415 B 等，`GODOT_THREADS_ENABLED=false`）；本地无头 Chrome 打开 `http://127.0.0.1:8792/index.html?v=05grad`，主菜单新宽幅插图显示完整（`build/05grad-menu2.png`）；未做自动试玩/梯度倒计时浏览器回归/手机真机测试。
-- 提交与部署：见本次提交记录（待回填）。
+- 提交与部署：代码提交 `da432e0`「0.5: 通缉梯度降星、对局前预载与主菜单专用宽幅插图」已推送 main，GitHub Actions run `53276810685`（build+deploy）成功；文档记录随本次提交推送。线上 https://ikun-god.ccwu.cc/ （可用 `?v=05grad` 强制刷新）待用户试玩验收。
 
 ### 2027-01-02 0.5 主菜单改版 + 关卡加载插画 + BGM 替换 + 第三轮流程度优化（用户 m07085/86）
 
