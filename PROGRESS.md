@@ -21,7 +21,7 @@
 - BGM：`assets/audio/music/mission_theme.mp3`（用户提供，约 2.86 MB）替换并删除旧 `music_menu.wav`/`music_game.wav`；`config/audio_config.gd` 的 menu/game 均指向该曲（-11/-13 dB）；`AudioManager.warmup_sfx()` 预初始化 23 个音效播放流；`tools/generate_audio.py` 不再生成背景音乐；`CREDITS.md` 标注用户来源与授权提示。
 - 流畅度：`training_yard.gd` 增加 4 条预建弹道光束池（`_build_tracers/_play_tracer/_update_tracers`，替代开火时临时创建 BoxMesh/StandardMaterial3D/场景节点），`_begin_scene_warmup()` 隐藏预热瞬态效果两帧并在首帧后延迟 0.55s 隐藏网页遮罩；`stone_projectile.gd` 改用静态共享 `_shared_mesh/_shared_material`；`scene warmup` 仍保持既有无界面启动不报错。
 - 验证（按用户要求不做自动试玩/冒烟）：`tools/subset_font.py` 输出 899 字符 / 767 汉字 / 245,968 B；`Godot --headless --import` exit 0；主菜单与训练场 `--quit-after 5` 无界面启动 exit 0（仅既有退出清理警告）；Web 导出 exit 0，9 文件合计 40,920,170 B（index.html 716,016 B、index.js 282,807 B、index.pck 7,859,608 B、index.wasm 32,012,415 B 等，`GODOT_THREADS_ENABLED=false`）；无头 Chrome 打开本地构建 `http://127.0.0.1:8791/index.html?v=05final3`：分栏主菜单显示正常（`build/05final-menu2.png`），点击随机地图后真实加载遮罩显示随机种子与插图（`build/05final-random-loading.png`），随后进入随机地图（`build/05final-random2.png`）；临时脚本 `build/preview-eval.mjs` 与预览进程已清理/不入库。未做手机真机测试。
-- 提交与部署：代码提交 `<待补>`、文档提交 `<待补>`；Actions run `<待补>`（待写入）。
+- 提交与部署：代码提交 `6f40318`「0.5: 主菜单改版、关卡加载插画、BGM替换与第三轮流程度优化」已推送 main，GitHub Actions run `53274076465`（build+deploy）成功；文档记录随本次提交推送。线上 https://ikun-god.ccwu.cc/ 已更新，待用户试玩验收（未做自动试玩/手机真机测试）。
 
 ### 2027-01-02 0.5 手推车玩法整体移除 + 卡顿根源优化第二轮（用户 m06853）
 
