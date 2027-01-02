@@ -42,6 +42,14 @@ func _ready() -> void:
 		if not SoundEvents.noise_emitted.is_connected(_on_noise_emitted):
 			SoundEvents.noise_emitted.connect(_on_noise_emitted)
 
+	# 预加载全部音效与音乐，避免第一次播放时从磁盘读取造成卡顿。
+	for event_key in AudioCfg.SFX:
+		var sfx_entry: Dictionary = AudioCfg.SFX[event_key]
+		_get_sfx_stream(String(event_key), String(sfx_entry.get("path", "")))
+	for track_key in AudioCfg.MUSIC:
+		var music_entry: Dictionary = AudioCfg.MUSIC[track_key]
+		_get_music_stream(String(track_key), String(music_entry.get("path", "")))
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not InputMap.has_action("mute_audio"):

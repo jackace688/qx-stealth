@@ -1,7 +1,8 @@
 extends Node3D
 ## 0.4 地雷：玩家踩到或被石子击中时爆炸。
 ## 效果：炸晕范围内玩家（2 秒）/敌人（3.5 秒，可被电击器或手枪补刀）、
-## 发出大范围噪音引敌、通缉 +1 星；红色 LED 周期性闪烁作为可见预警（音效留到 0.5）。
+## 发出大范围噪音引敌、通缉 +1 星；红色 LED 周期性闪烁作为可见预警。
+## 爆炸闪光由关卡复用特效播放（避免运行时新建网格/材质引发首炸卡顿与生硬切换）。
 
 signal exploded(world_position: Vector3, player_hit: bool)
 
@@ -94,7 +95,6 @@ func _detonate(cause: String = "landmine") -> void:
 	set_process(false)
 	var blast_center := global_position
 	visible = false
-	_spawn_flash(blast_center)
 
 	var hit_player := false
 	if _player != null and is_instance_valid(_player):
@@ -125,40 +125,6 @@ func _detonate(cause: String = "landmine") -> void:
 	AlertManager.add_wanted_stars(HazardCfg.LANDMINE_WANTED_STARS, blast_center)
 	exploded.emit(blast_center, hit_player)
 	queue_free()
-
-
-func _spawn_flash(center: Vector3) -> void:
-	var parent := get_parent()
-	if parent == null:
-		return
-	var flash := Node3D.new()
-	flash.name = "LandmineFlash"
-	parent.add_child(flash)
-	flash.global_position = center
-
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = "FlashMesh"
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.25
-	sphere.height = 0.5
-	sphere.radial_segments = 8
-	sphere.rings = 4
-	mesh_instance.mesh = sphere
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(1.0, 0.55, 0.2, 0.52)
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh_instance.material_override = material
-	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh_instance.position = Vector3(0.0, 0.35, 0.0)
-	flash.add_child(mesh_instance)
-
-	var tween: Tween = flash.create_tween()
-	tween.set_parallel(true)
-	tween.tween_property(mesh_instance, "scale", Vector3.ONE * (_blast_radius * 1.15), 0.3)
-	tween.tween_property(material, "albedo_color", Color(1.0, 0.55, 0.2, 0.0), 0.3)
-	tween.chain().tween_callback(flash.queue_free)
 
 
 func _build_visual() -> void:

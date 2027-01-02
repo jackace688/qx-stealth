@@ -46,6 +46,9 @@ var _stamina_bar: ProgressBar
 var _stamina_label: Label
 var _message_label: Label
 var _message_timer := 0.0
+var _message_elapsed := 0.0
+var _screen_flash: ColorRect
+var _screen_flash_tween: Tween
 var _debug_panel: PanelContainer
 var _debug_label: Label
 var _capture_panel: PanelContainer
@@ -105,6 +108,7 @@ func _process(delta: float) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
 	_apply_touch_visibility()
+	_update_message_ui(delta)
 	_ui_refresh_timer += delta
 	if _ui_refresh_timer < UI_REFRESH_INTERVAL:
 		return
@@ -117,7 +121,6 @@ func _process(delta: float) -> void:
 	_update_wanted_ui(ui_delta)
 	_update_touch_buttons()
 	_update_stamina_ui()
-	_update_message_ui(ui_delta)
 
 
 ## 由关卡根节点在场景就绪后调用。
@@ -213,18 +216,45 @@ func get_message_text() -> String:
 
 func set_message(text: String, duration: float = 2.8) -> void:
 	_message_timer = duration
+	_message_elapsed = 0.0
 	if _message_label != null:
 		_message_label.text = text
 		_message_label.visible = text != ""
+		_message_label.modulate.a = 0.0
 
 
 func _update_message_ui(delta: float) -> void:
 	if _message_label == null or not _message_label.visible:
 		return
 	_message_timer -= delta
+	_message_elapsed += delta
 	if _message_timer <= 0.0:
 		_message_timer = 0.0
 		_message_label.visible = false
+		return
+	var fade_in := clampf(_message_elapsed / 0.12, 0.0, 1.0)
+	var fade_out := clampf(_message_timer / 0.30, 0.0, 1.0)
+	_message_label.modulate.a = minf(fade_in, fade_out)
+
+
+## 全屏受击/爆炸闪光，透明度平滑衰减。
+func flash_screen(color: Color, strength: float = 0.3, duration: float = 0.5) -> void:
+	if _screen_flash == null:
+		return
+	if _screen_flash_tween != null and _screen_flash_tween.is_valid():
+		_screen_flash_tween.kill()
+	_screen_flash.visible = true
+	_screen_flash.color = Color(color.r, color.g, color.b, strength)
+	_screen_flash_tween = create_tween()
+	_screen_flash_tween.tween_property(
+		_screen_flash, "color", Color(color.r, color.g, color.b, 0.0), duration
+	).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_screen_flash_tween.tween_callback(_hide_screen_flash)
+
+
+func _hide_screen_flash() -> void:
+	if _screen_flash != null:
+		_screen_flash.visible = false
 
 
 func _update_stamina_ui() -> void:
@@ -1032,6 +1062,15 @@ func _build_ui() -> void:
 	_victory_menu_button.name = "MenuButton"
 	_victory_menu_button.pressed.connect(_on_menu_pressed)
 	success_buttons.add_child(_victory_menu_button)
+
+	# 顶层全屏闪光遮罩（爆炸/受击过渡用）
+	_screen_flash = ColorRect.new()
+	_screen_flash.name = "ScreenFlash"
+	_screen_flash.color = Color(1.0, 0.52, 0.18, 0.0)
+	_screen_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen_flash.visible = false
+	_root.add_child(_screen_flash)
+	_place(_screen_flash, 0.0, 0.0, 1.0, 1.0, Rect2())
 
 
 func _place(control: Control, anchor_left: float, anchor_top: float, anchor_right: float, anchor_bottom: float, offsets: Rect2) -> void:

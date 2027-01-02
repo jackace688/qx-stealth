@@ -54,7 +54,13 @@ var _equipment_pickups: Array = []
 var _landmines: Array = []
 var _lamps: Array = []
 var _lamp_positions: Array[Vector3] = []
+var _lamp_colors: Array[Color] = []
+var _lamp_energies: Array[float] = []
+var _lamp_ranges: Array[float] = []
 var _lamp_cull_timer := 0.0
+var _explosion_flash: MeshInstance3D
+var _explosion_flash_material: StandardMaterial3D
+var _explosion_flash_tween: Tween
 var _target_item: Node3D
 var _extraction: Node3D
 var _sun: DirectionalLight3D
@@ -95,6 +101,7 @@ func _ready() -> void:
 	_build_lamps()
 	_build_target_and_extraction()
 	_place_player()
+	_build_explosion_effect()
 	_spawn_enemies()
 	hud.setup(player, camera_rig, _enemies)
 	hud.set_level_text(Cfg.get_level_name())
@@ -177,33 +184,45 @@ func _process(delta: float) -> void:
 
 ## 只保留离玩家最近的少量路灯点光源；灯头自发光仍全部保留。
 ## Compatibility 渲染器会为每个可见点光源增加逐像素开销，灯多时在 Web/手机上尤其明显。
+## 灯光池固定可见，只移动/修改最近灯位，避免频繁切换可见性导致光源列表/着色器反复重建而卡顿。
 func _update_lamp_culling() -> void:
-	if _lamps.is_empty() or player == null:
+	if _lamps.is_empty() or _lamp_positions.is_empty() or player == null:
 		return
 	var high: bool = _quality == QualityConfig.QUALITY_HIGH
-	var max_visible: int = Cfg.LAMP_MAX_VISIBLE_HIGH if high else Cfg.LAMP_MAX_VISIBLE_LOW
+	var max_visible: int = mini(Cfg.LAMP_MAX_VISIBLE_HIGH if high else Cfg.LAMP_MAX_VISIBLE_LOW, _lamps.size())
 	var max_distance: float = Cfg.LAMP_ACTIVE_DISTANCE_HIGH if high else Cfg.LAMP_ACTIVE_DISTANCE_LOW
+	var max_distance_sq: float = max_distance * max_distance
 	var p: Vector3 = player.global_position
-	var candidates: Array = []
-	for i in range(_lamps.size()):
-		var lamp_pos: Vector3 = _lamp_positions[i] if i < _lamp_positions.size() else Vector3.ZERO
+	var best_indices: Array[int] = []
+	var best_distances: Array[float] = []
+	for i in range(_lamp_positions.size()):
+		var lamp_pos: Vector3 = _lamp_positions[i]
 		var dx: float = p.x - lamp_pos.x
 		var dz: float = p.z - lamp_pos.z
-		candidates.append({"index": i, "dist2": dx * dx + dz * dz})
-	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return float(a["dist2"]) < float(b["dist2"])
-	)
-	var chosen: Dictionary = {}
-	for k in range(candidates.size()):
-		if k >= max_visible:
-			break
-		if sqrt(float(candidates[k]["dist2"])) > max_distance:
-			break
-		chosen[int(candidates[k]["index"])] = true
-	for i in range(_lamps.size()):
-		var light = _lamps[i]
-		if light != null and is_instance_valid(light):
-			light.visible = chosen.has(i)
+		var dist2: float = dx * dx + dz * dz
+		if dist2 > max_distance_sq:
+			continue
+		var pos: int = 0
+		while pos < best_distances.size() and best_distances[pos] <= dist2:
+			pos += 1
+		if pos < max_visible:
+			best_indices.insert(pos, i)
+			best_distances.insert(pos, dist2)
+			if best_indices.size() > max_visible:
+				best_indices.pop_back()
+				best_distances.pop_back()
+	for slot in range(_lamps.size()):
+		var light := _lamps[slot] as OmniLight3D
+		if light == null:
+			continue
+		if slot < best_indices.size():
+			var lamp_index: int = best_indices[slot]
+			light.position = _lamp_positions[lamp_index] + Vector3(0.0, 2.25, 0.0)
+			light.light_color = _lamp_colors[lamp_index]
+			light.light_energy = _lamp_energies[lamp_index]
+			light.omni_range = _lamp_ranges[lamp_index]
+		else:
+			light.light_energy = 0.0
 
 
 func _apply_cmdline_options() -> void:
@@ -370,13 +389,74 @@ func _spawn_tracer(from_position: Vector3, to_position: Vector3, color: Color) -
 	timer.timeout.connect(mesh_instance.queue_free)
 
 
-func _on_landmine_exploded(_world_position: Vector3, player_hit: bool) -> void:
+func _on_landmine_exploded(world_position: Vector3, player_hit: bool) -> void:
 	AudioManager.play_sfx("explosion")
+	_play_explosion_effect(world_position)
+	if camera_rig != null:
+		camera_rig.add_shake(0.22, 0.42)
+	if hud != null and hud.has_method("flash_screen"):
+		hud.call("flash_screen", Color(1.0, 0.52, 0.18), 0.28 if player_hit else 0.16, 0.5)
 	if hud.has_method("set_message"):
 		if player_hit:
 			hud.call("set_message", "被地雷炸晕！通缉 +1 星", 3.0)
 		else:
 			hud.call("set_message", "地雷爆炸！通缉 +1 星", 2.6)
+
+
+## 地雷爆炸闪光：网格与材质在关卡加载时创建并预热，避免第一次爆炸时临时编译着色器而卡顿。
+func _build_explosion_effect() -> void:
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.25
+	sphere.height = 0.5
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	_explosion_flash_material = StandardMaterial3D.new()
+	_explosion_flash_material.albedo_color = Color(1.0, 0.55, 0.2, 0.0)
+	_explosion_flash_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_explosion_flash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_explosion_flash_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_explosion_flash_material.disable_receive_shadows = true
+	_explosion_flash = MeshInstance3D.new()
+	_explosion_flash.name = "ExplosionFlash"
+	_explosion_flash.mesh = sphere
+	_explosion_flash.material_override = _explosion_flash_material
+	_explosion_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_explosion_flash.visible = false
+	_explosion_flash.scale = Vector3.ONE * 0.001
+	add_child(_explosion_flash)
+	_warmup_explosion_effect()
+
+
+func _warmup_explosion_effect() -> void:
+	if _explosion_flash == null:
+		return
+	_explosion_flash.global_position = player.global_position + Vector3(0.0, 0.35, 0.0)
+	_explosion_flash.visible = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _explosion_flash != null:
+		_explosion_flash.visible = false
+
+
+func _play_explosion_effect(center: Vector3) -> void:
+	if _explosion_flash == null or _explosion_flash_material == null:
+		return
+	if _explosion_flash_tween != null and _explosion_flash_tween.is_valid():
+		_explosion_flash_tween.kill()
+	_explosion_flash_material.albedo_color = Color(1.0, 0.55, 0.2, 0.55)
+	_explosion_flash.global_position = center + Vector3(0.0, 0.35, 0.0)
+	_explosion_flash.scale = Vector3.ONE * 0.22
+	_explosion_flash.visible = true
+	_explosion_flash_tween = create_tween()
+	_explosion_flash_tween.set_parallel(true)
+	_explosion_flash_tween.tween_property(_explosion_flash, "scale", Vector3.ONE * (HazardCfg.LANDMINE_BLAST_RADIUS * 1.15), 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_explosion_flash_tween.tween_property(_explosion_flash_material, "albedo_color", Color(1.0, 0.55, 0.2, 0.0), 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_explosion_flash_tween.chain().tween_callback(_hide_explosion_flash)
+
+
+func _hide_explosion_flash() -> void:
+	if _explosion_flash != null:
+		_explosion_flash.visible = false
 
 
 ## 交互键：未躲藏时靠近躲藏柜进入；躲藏中则离开柜子。
@@ -1155,7 +1235,14 @@ func _build_landmines() -> void:
 	add_child(root)
 	var mine_list: Array = _level.get("landmines", [])
 	for i in mine_list.size():
-		var data: Dictionary = mine_list[i]
+		var mine_data: Variant = mine_list[i]
+		var data: Dictionary
+		if mine_data is Vector3:
+			data = {"position": mine_data}
+		elif mine_data is Dictionary:
+			data = mine_data as Dictionary
+		else:
+			continue
 		var mine = LandmineScript.new()
 		mine.name = "Landmine_%d" % i
 		var position_data: Vector3 = data.get("position", Vector3.ZERO)
@@ -1190,6 +1277,22 @@ func _build_lamps() -> void:
 	var lamp_list: Array = _level.get("lamps", [])
 	for i in lamp_list.size():
 		_add_lamp(lamps_root, "Lamp_%d" % i, lamp_list[i])
+	if not _lamp_positions.is_empty():
+		_build_lamp_lights(lamps_root)
+
+
+func _build_lamp_lights(parent: Node3D) -> void:
+	var count: int = Cfg.LAMP_MAX_VISIBLE_HIGH
+	for i in range(count):
+		var light := OmniLight3D.new()
+		light.name = "LampLight_%d" % i
+		light.omni_attenuation = 1.1
+		light.shadow_enabled = false
+		light.light_energy = 0.0
+		light.visible = true
+		light.position = Vector3(0.0, 2.25, 0.0)
+		parent.add_child(light)
+		_lamps.append(light)
 
 
 func _add_lamp(parent: Node3D, lamp_name: String, data: Dictionary) -> void:
@@ -1237,17 +1340,10 @@ func _add_lamp(parent: Node3D, lamp_name: String, data: Dictionary) -> void:
 	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lamp.add_child(head)
 
-	var light := OmniLight3D.new()
-	light.name = "Light"
-	light.light_color = color
-	light.light_energy = float(data.get("energy", 1.2))
-	light.omni_range = float(data.get("range", 6.0))
-	light.omni_attenuation = 1.1
-	light.shadow_enabled = false
-	light.position = Vector3(0.0, 2.25, 0.0)
-	lamp.add_child(light)
-	_lamps.append(light)
 	_lamp_positions.append(Vector3(post.x, 0.0, post.z))
+	_lamp_colors.append(color)
+	_lamp_energies.append(float(data.get("energy", 1.2)))
+	_lamp_ranges.append(float(data.get("range", 6.0)))
 
 
 func _build_target_and_extraction() -> void:
