@@ -40,7 +40,7 @@
   - 无界面启动 `godot --headless --fixed-fps 60 --path F:\QX --quit-after 5 res://scenes/game/training_yard.tscn -- --seed=12345` exit 0。
   - Web 导出 `godot --headless --path F:\QX --export-release "Web" build/web/index.html` exit 0：10 个文件合计 35,544,216 B，`index.html` 中 `GODOT_THREADS_ENABLED=false`（移除误复制进 build/web 的字体后重新统计）。
   - **未做**冒烟/自动试玩/线上试玩（按用户本轮要求）；0.4 手感、体力、武器、地雷与手机触控待用户试玩验收。
-- 提交与部署：待本次改动提交并推送至 `main` 后由 GitHub Actions 自动导出发布；部署与线上状态待确认后补充。
+- 提交与部署：提交 `2cae439`「0.4: 道具与武器、体力、地雷与扩大随机地图」已推送 `main`；GitHub Actions 运行 `53228359787` 的 build 与 deploy 全部 success，线上正式入口 `https://ikun-god.ccwu.cc/`（如仍看到旧版请强刷或加 `?v=04`）。未进行线上自动试玩，具体玩法/触控体验待用户试玩验收。
 
 ### 2027-01-02 0.3 后续修复：随机地图门楣接缝闪烁 + Web 卡顿优化（用户反馈）
 
