@@ -23,7 +23,7 @@
   - `python tools/subset_font.py` exit 0：789 字符（657 汉字），`assets/fonts/NotoSansSC-Subset.otf` 219,468 B；加载页非 ASCII 字符缺字 0。
   - Godot `--headless --import` exit 0；`--headless --export-release "Web" build/web/index.html` exit 0；`build/web/index.html` 307,723 B（含内嵌字体），`index.pck` 3,193,720 B，`GODOT_PLACEHOLDER` 无残留。
   - 本地 Chrome 无头截图 `build/loading-screen-2.png` 确认加载页排版、内嵌中文字体与动画正常；未做游戏内自动试玩。
-- 提交与部署：待本次改动提交并推送后由 GitHub Actions 自动导出发布，线上状态待确认。
+- 提交与部署：提交 `e8d4e0f`「新增 Web 启动加载动画（自定义加载页与内嵌中文字体）」已推送 `main`；GitHub Actions 运行 `53230137463` 的 build 与 deploy 全部 success，已在线上生效（如仍看到 Godot 默认加载页请强刷或加 `?v=load`）。
 
 ### 2027-01-02 0.4 道具与武器（已实现并本地导出，待提交上线与用户试玩验收）
 
