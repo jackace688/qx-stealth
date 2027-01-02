@@ -2050,11 +2050,13 @@ func _on_wanted_level_changed(level: int) -> void:
 	_refresh_enemy_vision_visuals()
 	if hud.has_method("set_message"):
 		if level >= WantedCfg.MAX_STARS:
-			hud.call("set_message", "全城通缉！撤离点暂时封锁，10 秒未被发现后降至 4★", 3.4)
+			hud.call("set_message", "全城通缉！撤离点暂时封锁，5 秒未被发现后降至 4★", 3.4)
 		elif previous_level >= WantedCfg.MAX_STARS and level == WantedCfg.FIVE_STAR_DEESCALATE_TO:
 			hud.call("set_message", "通缉降至 4★，撤离点封锁解除", 3.0)
 		elif level == WantedCfg.EXTRACTION_LOCK_STAR - 1 and previous_level < level:
 			hud.call("set_message", "4★ 通缉：增援警力已出动！", 2.8)
+		elif level < previous_level and level > 0:
+			hud.call("set_message", "通缉降至 %d★，继续脱离视线" % level, 2.4)
 		elif level <= 0 and previous_level > 0:
 			hud.call("set_message", "已摆脱通缉", 2.2)
 

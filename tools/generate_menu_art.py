@@ -336,9 +336,249 @@ def draw_scene(img: Image.Image, wide: bool) -> Image.Image:
     return vignette(img, 0.68)
 
 
+def draw_menu_hero(img: Image.Image) -> Image.Image:
+    """Main-menu-only wide illustration (1600x720). The loading illustration is separate."""
+    w, h = img.size
+    d = ImageDraw.Draw(img, "RGBA")
+    scale = w / 1600.0
+    a = 50.0 * scale
+    b = 24.0 * scale
+    c = 50.0 * scale
+    cx = w * 0.50
+    cy = h * 0.452
+
+    def iso(x: float, z: float, y: float = 0.0) -> tuple[float, float]:
+        return (cx + (x - z) * a, cy + (x + z) * b - y * c)
+
+    def poly(points, fill, outline=None, width=1):
+        d.polygon(points, fill=fill)
+        if outline:
+            d.line(points + [points[0]], fill=outline, width=width, joint="curve")
+
+    def shadow(x, z, rx, ry, alpha=95):
+        px, py = iso(x, z, 0.0)
+        d.ellipse([px - rx, py - ry, px + rx, py + ry], fill=(0, 0, 0, alpha))
+
+    # ---------- floor ----------
+    x_max, z_max = 14, 10
+    for xi in range(x_max):
+        for zi in range(z_max):
+            p = [iso(xi, zi), iso(xi + 1, zi), iso(xi + 1, zi + 1), iso(xi, zi + 1)]
+            col = FLOOR_A if (xi + zi) % 2 == 0 else FLOOR_B
+            d.polygon(p, fill=col)
+            d.line(p + [p[0]], fill=FLOOR_LINE, width=max(1, int(1.4 * scale)))
+
+    # ---------- dark doorway portal (back wall) ----------
+    door_x0, door_x1 = 5.0, 6.0
+    wall_h = 2.65
+    p_dark = [
+        iso(door_x0, 0.0, 0.0), iso(door_x1, 0.0, 0.0),
+        iso(door_x1, 0.0, wall_h), iso(door_x0, 0.0, wall_h),
+    ]
+    poly(p_dark, (5, 9, 15, 255), (48, 58, 70, 255), max(1, int(2 * scale)))
+    for k in range(1, 4):
+        f = k / 4.0
+        px, py = iso(lerp(door_x0, door_x1, f), 0.0, 0.0)
+        d.line([(px, py), iso(lerp(door_x0, door_x1, f), 0.0, wall_h)], fill=(20, 32, 46, 255), width=max(1, int(2 * scale)))
+    hx, hz = 5.72, 0.24
+    hpx, hpy = iso(hx, hz, 1.35)
+    d.ellipse([hpx - 18 * scale, hpy - 18 * scale, hpx + 18 * scale, hpy + 18 * scale], fill=(255, 190, 105, 60))
+    d.ellipse([hpx - 8 * scale, hpy - 8 * scale, hpx + 8 * scale, hpy + 8 * scale], fill=(255, 220, 160, 235))
+    d.line([(hpx, hpy - 10 * scale), (hpx, hpy - 34 * scale)], fill=(24, 30, 38, 255), width=max(2, int(3 * scale)))
+
+    # ---------- back / right walls ----------
+    wall_top = WALL_TOP
+    wall_edge = WALL_TOP_EDGE
+    right_face = WALL_RIGHT
+    left_face = WALL_LEFT
+
+    def wall_along_x(x0, x1, z, hgt=wall_h, skip=None):
+        for xi in range(int(x0), int(x1)):
+            if skip and skip[0] <= xi < skip[1]:
+                continue
+            top = [iso(xi, z, hgt), iso(xi + 1, z, hgt), iso(xi + 1, z + 0.42, hgt), iso(xi, z + 0.42, hgt)]
+            side = [iso(xi, z + 0.42, hgt), iso(xi + 1, z + 0.42, hgt), iso(xi + 1, z + 0.42, 0), iso(xi, z + 0.42, 0)]
+            poly(side, right_face, (46, 50, 58, 255), 1)
+            poly(top, wall_top, wall_edge, max(1, int(2 * scale)))
+            mid = iso(xi + 0.5, z, hgt)
+            d.line([mid, iso(xi + 0.5, z + 0.42, hgt)], fill=(162, 151, 130, 255), width=1)
+
+    def wall_along_z(z0, z1, x, hgt=wall_h):
+        for zi in range(int(z0), int(z1)):
+            top = [iso(x, zi, hgt), iso(x + 0.42, zi, hgt), iso(x + 0.42, zi + 1, hgt), iso(x, zi + 1, hgt)]
+            side = [iso(x + 0.42, zi, hgt), iso(x + 0.42, zi + 1, hgt), iso(x + 0.42, zi + 1, 0), iso(x + 0.42, zi, 0)]
+            poly(side, left_face, (68, 70, 74, 255), 1)
+            poly(top, wall_top, wall_edge, max(1, int(2 * scale)))
+
+    wall_along_x(0, x_max, 0.0, skip=(int(door_x0), int(door_x1)))
+    wall_along_z(0, 6, x_max - 1.0)
+
+    # ---------- dashed stealth route on the floor ----------
+    route = [(4.7, 5.25), (3.1, 3.62), (2.05, 6.35)]
+    for (ax, az), (bx, bz) in zip(route, route[1:]):
+        steps = 26
+        for k in range(steps):
+            if k % 2:
+                continue
+            t0 = k / steps
+            t1 = (k + 0.55) / steps
+            d.line(
+                [iso(lerp(ax, bx, t0), lerp(az, bz, t0)), iso(lerp(ax, bx, t1), lerp(az, bz, t1))],
+                fill=(102, 226, 204, 95), width=max(2, int(3 * scale)),
+            )
+
+    # ---------- extraction ring (left) ----------
+    ex, ez = 2.05, 6.35
+    ring = [iso(ex + math.cos(t * math.tau / 40) * 0.95, ez + math.sin(t * math.tau / 40) * 0.95) for t in range(41)]
+    d.line(ring, fill=(92, 232, 200, 235), width=max(3, int(4 * scale)))
+    for k in range(0, 40, 4):
+        q0 = iso(ex + math.cos(k * math.tau / 40) * 0.5, ez + math.sin(k * math.tau / 40) * 0.5)
+        q1 = iso(ex + math.cos(k * math.tau / 40) * 1.5, ez + math.sin(k * math.tau / 40) * 1.5)
+        d.line([q0, q1], fill=(92, 232, 200, 70), width=max(1, int(1.6 * scale)))
+
+    # ---------- guard vision cone (aimed to the right, away from the agent) ----------
+    gx, gz = 9.8, 2.9
+    aim_x, aim_z = 11.85, 4.75
+    ang = math.atan2(aim_z - gz, aim_x - gx)
+    half = math.radians(32)
+    dist = 4.6
+    cone = [iso(gx, gz)]
+    for k in range(9):
+        a2 = ang - half + (2 * half) * k / 8
+        cone.append(iso(gx + math.cos(a2) * dist, gz + math.sin(a2) * dist))
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.polygon(cone, fill=(86, 202, 238, 48))
+    for k in range(1, 8):
+        a2 = ang - half + (2 * half) * k / 8
+        ld.line([iso(gx, gz), iso(gx + math.cos(a2) * dist, gz + math.sin(a2) * dist)], fill=(130, 226, 246, 62), width=max(1, int(1.2 * scale)))
+    img = Image.alpha_composite(img, layer)
+    d = ImageDraw.Draw(img, "RGBA")
+
+    # ---------- target chip on a pedestal crate ----------
+    tx, tz = 3.1, 3.55
+
+    def glow_target(dd):
+        px, py = iso(tx, tz, 1.28)
+        r = 96 * scale
+        dd.ellipse([px - r, py - r * 0.62, px + r, py + r * 0.62], fill=(255, 164, 70, 100))
+        dd.ellipse([px - r * 0.5, py - r * 0.34, px + r * 0.5, py + r * 0.34], fill=(255, 212, 130, 155))
+    img = add_glow(img, glow_target, 22 * scale, 0.82)
+    d = ImageDraw.Draw(img, "RGBA")
+
+    def crate(x, z, size=0.75):
+        x0, x1 = x - size / 2, x + size / 2
+        z0, z1 = z - size / 2, z + size / 2
+        top = [iso(x0, z0, size), iso(x1, z0, size), iso(x1, z1, size), iso(x0, z1, size)]
+        right = [iso(x1, z0, size), iso(x1, z1, size), iso(x1, z1, 0), iso(x1, z0, 0)]
+        left = [iso(x0, z1, size), iso(x1, z1, size), iso(x1, z1, 0), iso(x0, z1, 0)]
+        poly(left, (126, 82, 48, 255), (72, 45, 26, 255), 1)
+        poly(right, (92, 58, 34, 255), (72, 45, 26, 255), 1)
+        poly(top, (198, 141, 88, 255), (120, 78, 43, 255), max(1, int(2 * scale)))
+        for dx in (-0.28 * size, 0.28 * size):
+            d.line([iso(x + dx, z - 0.34 * size, size), iso(x + dx, z + 0.34 * size, size)], fill=(116, 74, 40, 255), width=max(1, int(2 * scale)))
+
+    crate(tx, tz, 0.72)
+    crate(6.45, 4.75, 0.88)
+    crate(7.35, 5.65, 0.66)
+    cxp, cyp = iso(tx, tz, 1.42)
+    s = 19 * scale
+    poly([(cxp, cyp - s), (cxp + s, cyp), (cxp, cyp + s), (cxp - s, cyp)], (255, 220, 150, 255), (255, 246, 222, 255), max(1, int(2 * scale)))
+    d.ellipse([cxp - 5 * scale, cyp - 5 * scale, cxp + 5 * scale, cyp + 5 * scale], fill=(255, 247, 224, 255))
+    d.ellipse([cxp - 30 * scale, cyp - 17 * scale, cxp + 30 * scale, cyp + 17 * scale], outline=(255, 208, 128, 255), width=max(2, int(3 * scale)))
+
+    # ---------- warm lamp (center) ----------
+    lx, lz = 6.75, 1.15
+    bx, by = iso(lx, lz, 0)
+
+    def glow_lamp(dd):
+        px, py = iso(lx, lz, 1.9)
+        r = 82 * scale
+        dd.ellipse([px - r, py - r, px + r, py + r], fill=(255, 196, 110, 120))
+        dd.ellipse([px - r * 0.38, py - r * 0.38, px + r * 0.38, py + r * 0.38], fill=(255, 233, 185, 215))
+    img = add_glow(img, glow_lamp, 18 * scale, 0.9)
+    d = ImageDraw.Draw(img, "RGBA")
+    d.ellipse([bx - 14 * scale, by - 8 * scale, bx + 14 * scale, by + 8 * scale], fill=(58, 62, 68, 255))
+    d.line([bx, by, iso(lx, lz, 1.72)[0], iso(lx, lz, 1.72)[1]], fill=(20, 26, 34, 255), width=max(3, int(4 * scale)))
+    lpx, lpy = iso(lx, lz, 1.95)
+    poly([(lpx, lpy - 20 * scale), (lpx + 13 * scale, lpy - 7 * scale), (lpx + 11 * scale, lpy + 11 * scale), (lpx, lpy + 17 * scale), (lpx - 11 * scale, lpy + 11 * scale), (lpx - 13 * scale, lpy - 7 * scale)], (255, 222, 164, 255), (255, 244, 214, 255), max(1, int(2 * scale)))
+    d.line([(lpx, lpy - 28 * scale), (lpx, lpy - 18 * scale)], fill=(22, 28, 36, 255), width=max(2, int(3 * scale)))
+
+    # ---------- barrels ----------
+    def barrel(x, z, height=0.95, radius=0.28):
+        px, py = iso(x, z, 0)
+        rx = 20 * scale
+        ry = 10 * scale
+        hh = height * c
+        d.rectangle([px - rx, py - hh, px + rx, py], fill=(45, 61, 76, 255))
+        d.rectangle([px - rx * 0.55, py - hh, px + rx * 0.1, py], fill=(62, 81, 98, 255))
+        d.ellipse([px - rx, py - hh - ry, px + rx, py - hh + ry], fill=(86, 105, 120, 255), outline=(30, 40, 50, 255), width=max(1, int(1.5 * scale)))
+        for k in (0.28, 0.68):
+            yy = py - hh * k
+            d.arc([px - rx, yy - ry, px + rx, yy + ry], 0, 180, fill=(28, 38, 48, 255), width=max(2, int(3 * scale)))
+
+    barrel(12.15, 2.25)
+    barrel(12.55, 2.95, 0.86)
+    barrel(11.35, 6.15, 0.82)
+    crate(11.0, 7.0, 0.8)
+
+    # ---------- guard ----------
+    gpx, gpy = iso(gx, gz, 0)
+    shadow(gx, gz, 28 * scale, 12 * scale)
+    d.rectangle([gpx - 12 * scale, gpy - 46 * scale, gpx - 2 * scale, gpy], fill=(48, 58, 70, 255))
+    d.rectangle([gpx + 2 * scale, gpy - 46 * scale, gpx + 12 * scale, gpy], fill=(48, 58, 70, 255))
+    d.ellipse([gpx - 17 * scale, gpy - 8 * scale, gpx - 1 * scale, gpy + 2 * scale], fill=(30, 38, 48, 255))
+    d.ellipse([gpx + 1 * scale, gpy - 8 * scale, gpx + 17 * scale, gpy + 2 * scale], fill=(30, 38, 48, 255))
+    poly([(gpx - 19 * scale, gpy - 76 * scale), (gpx + 19 * scale, gpy - 76 * scale), (gpx + 15 * scale, gpy - 42 * scale), (gpx - 15 * scale, gpy - 42 * scale)], (104, 122, 142, 255), (38, 48, 60, 255), max(1, int(2 * scale)))
+    poly([(gpx - 15 * scale, gpy - 66 * scale), (gpx + 15 * scale, gpy - 66 * scale), (gpx + 13 * scale, gpy - 56 * scale), (gpx - 13 * scale, gpy - 56 * scale)], (175, 58, 52, 255))
+    d.line([(gpx + 15 * scale, gpy - 68 * scale), (gpx + 28 * scale, gpy - 50 * scale)], fill=(120, 138, 156, 255), width=max(5, int(7 * scale)))
+    d.ellipse([gpx - 18 * scale, gpy - 106 * scale, gpx + 18 * scale, gpy - 68 * scale], fill=(150, 164, 178, 255), outline=(42, 52, 64, 255), width=max(1, int(2 * scale)))
+    d.arc([gpx - 15 * scale, gpy - 104 * scale, gpx + 15 * scale, gpy - 78 * scale], 200, 340, fill=(214, 222, 230, 255), width=max(2, int(3 * scale)))
+    d.rectangle([gpx - 11 * scale, gpy - 92 * scale, gpx + 11 * scale, gpy - 86 * scale], fill=(30, 40, 52, 255))
+    d.rectangle([gpx - 8 * scale, gpy - 91 * scale, gpx - 2 * scale, gpy - 88 * scale], fill=(255, 92, 74, 255))
+    d.rectangle([gpx + 2 * scale, gpy - 91 * scale, gpx + 8 * scale, gpy - 88 * scale], fill=(255, 92, 74, 255))
+
+    # ---------- player agent (crouched, hooded, sneaking toward the target) ----------
+    ax, az = 4.6, 5.25
+    apx, apy = iso(ax, az, 0)
+
+    def glow_agent(dd):
+        dd.ellipse([apx - 40 * scale, apy - 74 * scale, apx + 40 * scale, apy + 10 * scale], fill=(30, 170, 120, 44))
+    img = add_glow(img, glow_agent, 11 * scale, 0.8)
+    d = ImageDraw.Draw(img, "RGBA")
+    shadow(ax, az, 25 * scale, 10 * scale)
+    d.ellipse([apx - 16 * scale, apy - 8 * scale, apx - 1 * scale, apy + 3 * scale], fill=(52, 38, 28, 255))
+    d.ellipse([apx + 1 * scale, apy - 8 * scale, apx + 16 * scale, apy + 3 * scale], fill=(52, 38, 28, 255))
+    cloak = [
+        (apx - 13 * scale, apy - 48 * scale), (apx + 13 * scale, apy - 48 * scale),
+        (apx + 30 * scale, apy - 12 * scale), (apx + 15 * scale, apy - 4 * scale),
+        (apx + 6 * scale, apy - 11 * scale), (apx, apy + 2 * scale),
+        (apx - 8 * scale, apy - 9 * scale), (apx - 19 * scale, apy - 4 * scale),
+        (apx - 30 * scale, apy - 14 * scale),
+    ]
+    poly(cloak, (42, 154, 108, 255), (18, 84, 60, 255), max(1, int(2 * scale)))
+    d.line([(apx, apy - 44 * scale), (apx, apy)], fill=(28, 122, 85, 255), width=max(2, int(3 * scale)))
+    d.line([(apx - 16 * scale, apy - 38 * scale), (apx - 19 * scale, apy - 8 * scale)], fill=(28, 122, 85, 255), width=max(1, int(2 * scale)))
+    d.line([(apx + 16 * scale, apy - 38 * scale), (apx + 20 * scale, apy - 8 * scale)], fill=(28, 122, 85, 255), width=max(1, int(2 * scale)))
+    d.line([(apx - 18 * scale, apy - 29 * scale), (apx + 18 * scale, apy - 29 * scale)], fill=(112, 78, 44, 255), width=max(3, int(4 * scale)))
+    d.rectangle([apx - 26 * scale, apy - 33 * scale, apx - 11 * scale, apy - 15 * scale], fill=(86, 58, 36, 255), outline=(44, 29, 18, 255), width=1)
+    d.ellipse([apx - 23 * scale, apy - 88 * scale, apx + 23 * scale, apy - 40 * scale], fill=(52, 190, 130, 255), outline=(16, 78, 56, 255), width=max(1, int(2 * scale)))
+    d.ellipse([apx - 14 * scale, apy - 75 * scale, apx + 14 * scale, apy - 48 * scale], fill=(15, 28, 26, 255))
+    d.arc([apx - 20 * scale, apy - 84 * scale, apx + 20 * scale, apy - 49 * scale], 205, 335, fill=(108, 228, 168, 255), width=max(2, int(3 * scale)))
+    d.line([(apx - 12 * scale, apy - 47 * scale), (apx - 27 * scale, apy - 17 * scale)], fill=(75, 208, 148, 180), width=max(1, int(2 * scale)))
+
+    # ---------- foreground floor darkening ----------
+    arr = np.array(img.convert("RGB"), dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    grad = np.clip((yy - h * 0.74) / (h * 0.42), 0.0, 1.0)[..., None]
+    arr *= (1.0 - 0.42 * grad)
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    return vignette(img, 0.62)
+
+
 def main() -> int:
     UI_DIR.mkdir(parents=True, exist_ok=True)
-    hero = draw_scene(background(760, 760), wide=False)
+    hero = draw_menu_hero(background(1600, 720))
     hero.save(UI_DIR / "menu_hero.png", optimize=True)
     loading = draw_scene(background(1600, 900), wide=True)
     loading.save(UI_DIR / "loading_art.png", optimize=True)

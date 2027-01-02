@@ -30,6 +30,8 @@ var _quality := QualityConfig.QUALITY_HIGH
 var _level_buttons: Array[Button] = []
 var _random_button: Button
 var _volume_button: Button
+var _yard_scene: PackedScene
+var _yard_preload_requested := false
 
 
 func _ready() -> void:
@@ -47,6 +49,38 @@ func _ready() -> void:
 	status_label.text = "0.5 打磨版 · 潜入、搜刮、甩掉追兵"
 	_web_hide_loading()
 	start_button.grab_focus()
+	_prepare_game_resources()
+
+
+## 菜单显示后后台预热：音效播放池 + 训练场场景（Web 无多线程时按帧分片加载），
+## 玩家点击开始/随机地图时直接复用已加载资源，减少进入对局瞬间的卡顿。
+func _prepare_game_resources() -> void:
+	await get_tree().process_frame
+	if AudioManager.has_method("warmup_sfx"):
+		AudioManager.call("warmup_sfx")
+	if _yard_scene == null and not _yard_preload_requested:
+		var request_error := ResourceLoader.load_threaded_request(TRAINING_YARD_SCENE)
+		_yard_preload_requested = request_error == OK
+
+
+func _process(_delta: float) -> void:
+	if not _yard_preload_requested or _yard_scene != null:
+		return
+	var preload_status := ResourceLoader.load_threaded_get_status(TRAINING_YARD_SCENE)
+	if preload_status == ResourceLoader.THREAD_LOAD_LOADED:
+		var loaded: Resource = ResourceLoader.load_threaded_get(TRAINING_YARD_SCENE)
+		if loaded is PackedScene:
+			_yard_scene = loaded as PackedScene
+		_yard_preload_requested = false
+	elif preload_status == ResourceLoader.THREAD_LOAD_FAILED or preload_status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		_yard_preload_requested = false
+
+
+func _change_to_training_yard() -> void:
+	if _yard_scene != null:
+		get_tree().change_scene_to_packed(_yard_scene)
+	else:
+		get_tree().change_scene_to_file(TRAINING_YARD_SCENE)
 
 
 func _apply_styles() -> void:
@@ -265,7 +299,7 @@ func _start_selected_level() -> void:
 	_web_show_loading("正在进入%s" % level_name, "布置现场、守卫与撤离路线…", "保持低姿态，蹲行更安静；留意地面上的视野扇区。")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	get_tree().change_scene_to_file(TRAINING_YARD_SCENE)
+	_change_to_training_yard()
 
 
 func _on_start_pressed() -> void:
@@ -310,7 +344,7 @@ func _on_random_pressed() -> void:
 	)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	get_tree().change_scene_to_file(TRAINING_YARD_SCENE)
+	_change_to_training_yard()
 
 
 func _on_quality_pressed() -> void:

@@ -54,7 +54,7 @@
 
 - 文件：`assets/ui/heart_full.png`、`assets/ui/heart_half.png`、`assets/ui/heart_empty.png`、`assets/ui/item_small_medkit.png`、`assets/ui/item_large_medkit.png`
 - 生成：`tools/generate_ui_icons.py`（Python + Pillow 程序绘制，4× 超采样；心形满/半/空三态 + 5 格背包的小药包/大药包图标）
-- 生成：`tools/generate_menu_art.py`（Python + NumPy + Pillow 程序化绘制）→ `assets/ui/menu_hero.png`（主菜单左侧场景插图，760×760）与 `assets/ui/loading_art.png`（关卡/随机地图加载遮罩背景，1600×900，并由 `tools/subset_font.py` 以 base64 内嵌到 `export/web_shell.html`）；均为项目原创 CC0。
+- 生成：`tools/generate_menu_art.py`（Python + NumPy + Pillow 程序化绘制）→ `assets/ui/menu_hero.png`（主菜单左侧专用宽幅场景插图，1600×720，2027-01-02 按用户 m07366 重新设计：潜行特工、目标芯片、撤离点、潜行路线与背向守卫）与 `assets/ui/loading_art.png`（关卡/随机地图加载遮罩背景，1600×900，本次未改动，并由 `tools/subset_font.py` 以 base64 内嵌到 `export/web_shell.html`）；均为项目原创 CC0。
 - 用途：HUD 顶部生命值显示（3 颗心，按半心扣血）与 5 格背包中的药品图标；项目原创，不含第三方素材。
 - 许可证：CC0 1.0 Universal（项目原创贡献）— 见 `licenses/Project-Generated-CC0.txt`
 

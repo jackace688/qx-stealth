@@ -471,8 +471,8 @@ func _update_wanted_ui(delta: float) -> void:
 			_wanted_blink_on = not _wanted_blink_on
 		star_color = WantedCfg.COLOR_STAR_COUNTDOWN if _wanted_blink_on else WantedCfg.COLOR_STAR_COUNTDOWN_DIM
 		var remaining: float = maxf(AlertManager.get_wanted_countdown_remaining(), 0.0)
-		if level >= WantedCfg.MAX_STARS:
-			timer_text = "%.1f 秒后降至 4★" % remaining
+		if level > 1:
+			timer_text = "%.1f 秒后降至 %d★" % [remaining, level - 1]
 		else:
 			timer_text = "%.1f 秒后消星" % remaining
 		timer_color = WantedCfg.COLOR_COUNTDOWN_TEXT
