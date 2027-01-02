@@ -20,7 +20,7 @@
   - 危险区模型：新增 `tools/blender/build_hazard_zones.py`（Blender 5.3.1 无界面），生成 `assets/models/hazards/fire_zone.glb`（`FireZone` 根节点：Charred 炭块、FlameRed/FlameOrange/FlameHot 分层发光锥形火舌、Ember 火星）与 `assets/models/hazards/gas_zone.glb`（`GasZone` 根节点：SmokeLight/SmokeMid/SmokeDark 低模烟团、Bubble 气泡）；新增 `assets/materials/hazard_zone.gdshader`（地面圆盘：径向渐变 + 虚线发光环 + 闪烁 + 火焰噪波/毒气旋流 + 暗角，支持 low_quality 降低闪烁）；`scripts/game/hazard_zone.gd` 移除旧圆盘/圆环几何体，改为模型实例 + 着色器地面圆盘 + Label3D，保留 `update_hazard()` 伤害逻辑（火焰每 1s 半心、毒气 1.5s 结算最高 4 半心、躲藏免疫）与 `_process` 动画：火舌缩放/摇摆、火星环绕浮动、烟团缓慢漂移旋转、气泡上升、地面圆盘 time/闪烁/低画质；毒气材质 alpha 调低（light .22 / mid .28 / dark .34 / bubble .80）。
   - 预览验证：临时 `preview_hazard.gd` 用正交 45° 相机渲染两块区域，`build/hazard_preview.png` 显示火焰火舌/火星/炭块与毒气烟团/气泡/虚线环；调用后删除临时脚本并清理本地 8790/Chrome 9260。Godot `--headless --import` exit 0；无界面训练场（seed=12345）exit 0；Web 导出 exit 0（`GODOT_THREADS_ENABLED=false`，9 文件合计 37,717,535 B，其中 index.pck 5,032,448 B）。
   - 文档：ROADMAP 顶部状态与 0.5 清单、PROGRESS 当前状态/阶段记录、CREDITS（Blender 环境模型 + 危险区模型/着色器，项目原创 CC0）同步更新。
-- 提交与部署：见随后 git commit / GitHub Actions 记录。
+- 提交与部署：代码提交 `5f6fee9`「0.5: 手推车全向推动与无敌修复，危险区Blender模型重做」推送 main，GitHub Actions run `53267132594`（build+deploy）成功；线上 https://ikun-god.ccwu.cc/ 已更新，待用户试玩验收。
 
 ### 2027-01-02 0.5 拆雷 + 5 格可视化背包 + 随机危险区（用户 m06282）
 
