@@ -733,8 +733,11 @@ func _update_capture(delta: float) -> void:
 		return
 	var progress := 0.0
 	if state == State.CHASE and player != null and is_instance_valid(player):
+		var can_capture := true
+		if player.has_method("can_take_capture_damage"):
+			can_capture = bool(player.call("can_take_capture_damage"))
 		var flat := Vector2(player.global_position.x - global_position.x, player.global_position.z - global_position.z)
-		if flat.length() <= Cfg.CAPTURE_DISTANCE and _can_see_player:
+		if can_capture and flat.length() <= Cfg.CAPTURE_DISTANCE and _can_see_player:
 			_capture_timer = minf(_capture_timer + delta, Cfg.CAPTURE_HOLD_SECONDS)
 		else:
 			_capture_timer = 0.0
@@ -1119,6 +1122,15 @@ func get_capture_progress() -> float:
 	if _capture_done:
 		return 1.0
 	return clampf(_capture_timer / Cfg.CAPTURE_HOLD_SECONDS, 0.0, 1.0)
+
+
+## 玩家被抓扣心后调用：清空本次抓取判定，玩家无敌结束后才能再次被累计抓捕。
+func release_capture() -> void:
+	_capture_done = false
+	_capture_timer = 0.0
+	if not is_equal_approx(_last_capture_progress, 0.0):
+		_last_capture_progress = 0.0
+		capture_progress_changed.emit(0.0)
 
 
 func can_see_player() -> bool:

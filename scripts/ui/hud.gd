@@ -11,12 +11,18 @@ signal throw_requested
 signal next_level_requested
 signal taser_requested
 signal pistol_requested
+signal small_medkit_requested
+signal large_medkit_requested
 
 const FONT_PATH := "res://assets/fonts/NotoSansSC-Subset.otf"
 const JOYSTICK_SCRIPT := preload("res://scripts/ui/virtual_joystick.gd")
 const PlayerScript := preload("res://scripts/player/player.gd")
 const Cfg := preload("res://config/movement_config.gd")
 const WantedCfg := preload("res://config/wanted_config.gd")
+const HealthCfg := preload("res://config/health_config.gd")
+const HEART_FULL := preload("res://assets/ui/heart_full.png")
+const HEART_HALF := preload("res://assets/ui/heart_half.png")
+const HEART_EMPTY := preload("res://assets/ui/heart_empty.png")
 
 const COLOR_TEXT := Color(0.93, 0.97, 1.0, 1.0)
 const COLOR_MUTED := Color(0.72, 0.82, 0.90, 0.92)
@@ -42,6 +48,13 @@ var _interact_held := false
 var _throw_button: Button
 var _taser_button: Button
 var _pistol_button: Button
+var _medkit_small_button: Button
+var _medkit_large_button: Button
+var _hearts_row: HBoxContainer
+var _heart_icons: Array[TextureRect] = []
+var _search_panel: PanelContainer
+var _search_bar: ProgressBar
+var _search_label: Label
 var _stamina_panel: PanelContainer
 var _stamina_bar: ProgressBar
 var _stamina_label: Label
@@ -122,6 +135,7 @@ func _process(delta: float) -> void:
 	_update_wanted_ui(ui_delta)
 	_update_touch_buttons()
 	_update_stamina_ui()
+	_update_health_ui()
 
 
 ## 由关卡根节点在场景就绪后调用。
@@ -476,6 +490,74 @@ func _update_wanted_ui(delta: float) -> void:
 		_wanted_timer_label.add_theme_color_override("font_color", timer_color)
 
 
+func _update_health_ui() -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	if _player.has_method("get_health_halves"):
+		set_hearts(int(_player.call("get_health_halves")), int(_player.call("get_max_health_halves")))
+	if _medkit_small_button != null and _player.has_method("get_small_medkit_count"):
+		var small_count: int = int(_player.call("get_small_medkit_count"))
+		var small_text := "小药 %d" % small_count
+		if _medkit_small_button.text != small_text:
+			_medkit_small_button.text = small_text
+		var small_disabled: bool = _player.is_stunned() or small_count <= 0
+		if _medkit_small_button.disabled != small_disabled:
+			_medkit_small_button.disabled = small_disabled
+	if _medkit_large_button != null and _player.has_method("get_large_medkit_count"):
+		var large_count: int = int(_player.call("get_large_medkit_count"))
+		var large_text := "大药 %d" % large_count
+		if _medkit_large_button.text != large_text:
+			_medkit_large_button.text = large_text
+		var large_disabled: bool = _player.is_stunned() or large_count <= 0
+		if _medkit_large_button.disabled != large_disabled:
+			_medkit_large_button.disabled = large_disabled
+
+
+func set_hearts(health_half: int, max_half: int) -> void:
+	if _heart_icons.is_empty():
+		return
+	for i in range(_heart_icons.size()):
+		var heart_index := i * HealthCfg.HALVES_PER_HEART
+		var remaining: int = health_half - heart_index
+		var texture: Texture2D = HEART_EMPTY
+		if remaining >= HealthCfg.HALVES_PER_HEART:
+			texture = HEART_FULL
+		elif remaining == 1:
+			texture = HEART_HALF
+		if _heart_icons[i].texture != texture:
+			_heart_icons[i].texture = texture
+
+
+func get_heart_icons() -> Array:
+	return _heart_icons
+
+
+func set_search_progress(value: float) -> void:
+	if _search_panel == null:
+		return
+	var clamped := clampf(value, 0.0, 1.0)
+	var show := clamped > 0.001
+	if _search_panel.visible != show:
+		_search_panel.visible = show
+	if show:
+		if _search_bar != null:
+			_search_bar.value = clamped * 100.0
+		if _search_label != null:
+			var text := "搜索物资柜… %d%%" % int(round(clamped * 100.0))
+			if _search_label.text != text:
+				_search_label.text = text
+
+
+func _on_small_medkit_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	small_medkit_requested.emit()
+
+
+func _on_large_medkit_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	large_medkit_requested.emit()
+
+
 func _update_touch_buttons() -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
@@ -563,13 +645,22 @@ func _update_status_text() -> void:
 		weapon_line += "    消音手枪 %d 发" % _player.get_pistol_ammo()
 	else:
 		weapon_line += "    （未拾取手枪）"
-	var new_text: String = "%s\n移动模式：%s    动作：%s    石子：%d\n体力：%d%%    %s\n噪音：%s\n敌人：%s\n目标：%s" % [
+	var health_halves := int(_player.call("get_health_halves")) if _player.has_method("get_health_halves") else HealthCfg.MAX_HEALTH_HALVES
+	var max_halves := int(_player.call("get_max_health_halves")) if _player.has_method("get_max_health_halves") else HealthCfg.MAX_HEALTH_HALVES
+	var small_meds := int(_player.call("get_small_medkit_count")) if _player.has_method("get_small_medkit_count") else 0
+	var large_meds := int(_player.call("get_large_medkit_count")) if _player.has_method("get_large_medkit_count") else 0
+	var healing_text := " · 恢复中" if (_player.has_method("is_healing") and bool(_player.call("is_healing"))) else ""
+	var new_text: String = "%s\n移动模式：%s    动作：%s    石子：%d\n体力：%d%%    %s\n生命：%s%s    药包：小 %d（3） 大 %d（4）\n噪音：%s\n敌人：%s\n目标：%s" % [
 		_level_text,
 		mode_name,
 		_player.get_animation_state_name(),
 		stones,
 		stamina,
 		weapon_line,
+		"%d/%d 心" % [health_halves, max_halves],
+		healing_text,
+		small_meds,
+		large_meds,
 		_noise_text(_player.get_noise_radius()),
 		_enemy_status_text(),
 		_objective_text,
@@ -602,6 +693,13 @@ func _update_debug_text() -> void:
 		if _player.has_method("is_stunned") and bool(_player.call("is_stunned")):
 			debug_weapon += "  [眩晕中]"
 		text += "体力：%d%%    %s\n" % [int(round(float(_player.call("get_stamina_ratio")) * 100.0)), debug_weapon]
+	if _player.has_method("get_health_halves"):
+		text += "生命：%d/%d 心    无敌：%.1f 秒    持续恢复：%s\n" % [
+			int(_player.call("get_health_halves")),
+			int(_player.call("get_max_health_halves")),
+			float(_player.call("get_invulnerability_remaining")) if _player.has_method("get_invulnerability_remaining") else 0.0,
+			("是" if (_player.has_method("is_healing") and bool(_player.call("is_healing"))) else "否"),
+		]
 	if _player.has_method("is_hidden"):
 		var stones := int(_player.call("get_stones")) if _player.has_method("get_stones") else 0
 		text += "躲藏：%s    石子：%d\n" % ["是" if bool(_player.call("is_hidden")) else "否", stones]
@@ -797,8 +895,28 @@ func _build_ui() -> void:
 	_status_panel.name = "StatusPanel"
 	_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_panel.add_theme_stylebox_override("panel", _panel_style())
+	var status_box := VBoxContainer.new()
+	status_box.name = "StatusBox"
+	status_box.add_theme_constant_override("separation", 6)
+	status_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_panel.add_child(status_box)
+	_hearts_row = HBoxContainer.new()
+	_hearts_row.name = "HeartsRow"
+	_hearts_row.add_theme_constant_override("separation", 4)
+	_hearts_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_box.add_child(_hearts_row)
+	for i in range(HealthCfg.MAX_HEARTS):
+		var heart := TextureRect.new()
+		heart.name = "Heart_%d" % i
+		heart.texture = HEART_EMPTY
+		heart.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		heart.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		heart.custom_minimum_size = Vector2(30.0, 30.0)
+		heart.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hearts_row.add_child(heart)
+		_heart_icons.append(heart)
 	_status_label = _make_label("", 22, COLOR_TEXT)
-	_status_panel.add_child(_status_label)
+	status_box.add_child(_status_label)
 	top_bar.add_child(_status_panel)
 
 	var top_spacer := Control.new()
@@ -904,9 +1022,37 @@ func _build_ui() -> void:
 	_place(_message_label, 0.5, 0.0, 0.5, 0.0, Rect2(-340.0, 126.0, 680.0, 44.0))
 	_message_label.visible = false
 
+	# 物资柜搜索进度
+	_search_panel = PanelContainer.new()
+	_search_panel.name = "SearchPanel"
+	_search_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_search_panel.add_theme_stylebox_override("panel", _panel_style())
+	var search_box := HBoxContainer.new()
+	search_box.name = "SearchBox"
+	search_box.add_theme_constant_override("separation", 10)
+	_search_panel.add_child(search_box)
+	_search_label = _make_label("搜索物资柜… 0%", 20, COLOR_TEXT)
+	_search_label.name = "SearchLabel"
+	search_box.add_child(_search_label)
+	_search_bar = ProgressBar.new()
+	_search_bar.name = "SearchBar"
+	_search_bar.min_value = 0.0
+	_search_bar.max_value = 100.0
+	_search_bar.value = 0.0
+	_search_bar.show_percentage = false
+	_search_bar.custom_minimum_size = Vector2(170.0, 14.0)
+	_search_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_search_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_search_bar.add_theme_stylebox_override("background", _stamina_bar_style(false))
+	_search_bar.add_theme_stylebox_override("fill", _stamina_bar_style(true))
+	search_box.add_child(_search_bar)
+	_root.add_child(_search_panel)
+	_place(_search_panel, 0.5, 0.0, 0.5, 0.0, Rect2(-170.0, 172.0, 340.0, 40.0))
+	_search_panel.visible = false
+
 	# 桌面键位提示
 	_desktop_hint = _make_label(
-		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏（按住推车）    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
+		"WASD / 方向键 移动    C 蹲下    Shift 奔跑    E 互动/躲藏/推车（点按粘手）    Q 扔石子    F 电击    R 开枪\n1/2 切换道具    3 小药包    4 大药包    F8 画质    M 静音    F3 调试    F9 触控    Esc 返回",
 		18, COLOR_MUTED)
 	_desktop_hint.name = "DesktopHint"
 	_desktop_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -935,7 +1081,7 @@ func _build_ui() -> void:
 	button_box.add_theme_constant_override("h_separation", 12)
 	button_box.add_theme_constant_override("v_separation", 10)
 	_touch_layer.add_child(button_box)
-	_place(button_box, 1.0, 1.0, 1.0, 1.0, Rect2(-466.0, -190.0, 438.0, 170.0))
+	_place(button_box, 1.0, 1.0, 1.0, 1.0, Rect2(-466.0, -280.0, 438.0, 260.0))
 
 	_crouch_button = _make_touch_button("蹲下")
 	_crouch_button.name = "CrouchButton"
@@ -968,6 +1114,16 @@ func _build_ui() -> void:
 	_pistol_button.name = "PistolButton"
 	_pistol_button.pressed.connect(_on_pistol_pressed)
 	button_box.add_child(_pistol_button)
+
+	_medkit_small_button = _make_touch_command_button("小药 0")
+	_medkit_small_button.name = "SmallMedkitButton"
+	_medkit_small_button.pressed.connect(_on_small_medkit_pressed)
+	button_box.add_child(_medkit_small_button)
+
+	_medkit_large_button = _make_touch_command_button("大药 0")
+	_medkit_large_button.name = "LargeMedkitButton"
+	_medkit_large_button.pressed.connect(_on_large_medkit_pressed)
+	button_box.add_child(_medkit_large_button)
 
 	var touch_hint := _make_label("摇杆移动 · 右侧按钮操作", 20, COLOR_MUTED)
 	touch_hint.name = "TouchHint"
@@ -1152,6 +1308,7 @@ func _make_touch_button(text: String) -> Button:
 	button.text = text
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
+	button.keep_pressed_outside = true
 	button.custom_minimum_size = Vector2(138.0, 80.0)
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _font != null:

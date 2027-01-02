@@ -28,6 +28,9 @@ const PushCartScript = preload("res://scripts/game/push_cart.gd")
 const CartCfg = preload("res://config/cart_config.gd")
 const EnemyCfg = preload("res://config/enemy_config.gd")
 const WantedCfg = preload("res://config/wanted_config.gd")
+const HealthCfg = preload("res://config/health_config.gd")
+const SupplyCabinetScript = preload("res://scripts/game/supply_cabinet.gd")
+const MedkitPickupScript = preload("res://scripts/game/medkit_pickup.gd")
 const MAIN_MENU_SCENE := "res://scenes/main.tscn"
 const TRAINING_YARD_SCENE := "res://scenes/game/training_yard.tscn"
 const FLOOR_SHADER := "res://assets/materials/floor_grid.gdshader"
@@ -81,6 +84,12 @@ var _stone_counter := 0
 var _last_wanted_level := 0
 var _enemies_root: Node3D = null
 var _reinforcement_enemies: Array = []
+var _supply_cabinets: Array = []
+var _medkits: Array = []
+var _medkit_counter := 0
+var _searching_supply_cabinet: Node = null
+var _pushed_cart: Node3D = null
+var _loot_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -94,6 +103,8 @@ func _ready() -> void:
 		_level["landmines"] = extras.get("landmines", [])
 		_level["weapon_pickups"] = extras.get("weapon_pickups", [])
 		_level["carts"] = extras.get("carts", [])
+		_level["supply_cabinets"] = HealthCfg.get_manual_supply_cabinets(Cfg.get_current_level_index())
+	_loot_rng.randomize()
 	var target_data: Dictionary = _level.get("target_item", {})
 	_target_pickup_radius = float(target_data.get("pickup_radius", 1.05))
 	_target_name = String(target_data.get("name", "情报芯片"))
@@ -105,6 +116,7 @@ func _ready() -> void:
 	_build_cabinets()
 	_build_stones()
 	_build_carts()
+	_build_supply_cabinets()
 	_build_landmines()
 	_build_equipment_pickups()
 	_build_lamps()
@@ -146,6 +158,10 @@ func _ready() -> void:
 		player.hidden_changed.connect(_on_player_hidden_changed)
 	if not player.stunned_changed.is_connected(_on_player_stunned_changed):
 		player.stunned_changed.connect(_on_player_stunned_changed)
+	if hud.has_signal("small_medkit_requested") and not hud.small_medkit_requested.is_connected(_on_small_medkit_requested):
+		hud.small_medkit_requested.connect(_on_small_medkit_requested)
+	if hud.has_signal("large_medkit_requested") and not hud.large_medkit_requested.is_connected(_on_large_medkit_requested):
+		hud.large_medkit_requested.connect(_on_large_medkit_requested)
 	_last_wanted_level = AlertManager.get_wanted_level()
 	if _extraction != null and _extraction.has_method("set_locked"):
 		_extraction.call("set_locked", AlertManager.is_extraction_locked())
@@ -171,6 +187,8 @@ func _physics_process(delta: float) -> void:
 		return
 	AlertManager.update_wanted(delta, player)
 	_update_cart_push()
+	_update_supply_cabinet_search(delta)
+	_update_medkit_pickups()
 	_update_stone_pickups()
 	_update_equipment_pickups()
 	if not bool(_target_item.call("is_collected")):
@@ -475,7 +493,8 @@ func _hide_explosion_flash() -> void:
 		_explosion_flash.visible = false
 
 
-## 交互键：未躲藏时靠近躲藏柜进入；躲藏中则离开柜子。
+## 交互键：退出躲藏 → 脱手推车 → 按距离选择最近的物资柜/躲藏柜/推车。
+## 推车改为“点一次粘手、再点一次脱手”，不再需要一直按住。
 func _on_interact_requested() -> void:
 	if _game_over or _victory:
 		return
@@ -486,24 +505,33 @@ func _on_interact_requested() -> void:
 			cabinet.call("set_occupied", false)
 			player.call("exit_hiding", exit_position)
 		return
-	var best: Node = null
-	var best_distance := Stealth.CABINET_INTERACT_DISTANCE
-	for cabinet in _cabinets:
-		if cabinet == null or not is_instance_valid(cabinet):
-			continue
-		if bool(cabinet.call("is_occupied")):
-			continue
-		var distance := _flat_distance(player.global_position, cabinet.global_position)
-		if distance <= best_distance:
-			best_distance = distance
-			best = cabinet
-	if best != null:
-		var nearest_cart: Node3D = _find_nearest_cart()
-		if nearest_cart != null and _flat_distance(player.global_position, nearest_cart.global_position) <= best_distance:
-			# 推车优先：按住 E 推动由 _update_cart_push 每帧处理，避免误入躲藏柜。
-			return
-		best.call("set_occupied", true)
-		player.call("enter_hiding", best)
+	if _pushed_cart != null:
+		_release_pushed_cart()
+		return
+	if _searching_supply_cabinet != null:
+		return
+	var supply: Node = _find_nearest_supply_cabinet()
+	var supply_distance := INF
+	if supply != null:
+		supply_distance = _flat_distance(player.global_position, supply.global_position)
+	var hiding: Node = _find_nearest_hiding_cabinet()
+	var hiding_distance := INF
+	if hiding != null:
+		hiding_distance = _flat_distance(player.global_position, hiding.global_position)
+	var cart: Node3D = _find_nearest_cart()
+	var cart_distance := INF
+	if cart != null:
+		cart_distance = _flat_distance(player.global_position, cart.global_position)
+	# 最近的可交互对象优先；距离相同时优先级：物资柜 > 躲藏柜 > 推车。
+	if supply != null and supply_distance <= hiding_distance and supply_distance <= cart_distance:
+		_start_supply_search(supply)
+		return
+	if hiding != null and hiding_distance <= cart_distance:
+		hiding.call("set_occupied", true)
+		player.call("enter_hiding", hiding)
+		return
+	if cart != null:
+		_grab_cart(cart)
 
 
 func _on_throw_requested() -> void:
@@ -522,7 +550,28 @@ func _on_throw_requested() -> void:
 func _on_enemy_captured() -> void:
 	if _game_over or _victory:
 		return
+	# 被抓住先扣 1 颗心并进入 0.8 秒无敌；只有生命归零才会失败。
+	if player.has_method("can_take_capture_damage") and not bool(player.call("can_take_capture_damage")):
+		return
+	if player.has_method("take_capture_damage") and not bool(player.call("take_capture_damage")):
+		return
+	for enemy in _enemies:
+		if enemy != null and is_instance_valid(enemy) and enemy.has_method("release_capture"):
+			enemy.call("release_capture")
+	AudioManager.play_sfx("stun")
+	if hud.has_method("flash_screen"):
+		hud.call("flash_screen", Color(1.0, 0.28, 0.2, 1.0), 0.34, 0.55)
+	if hud.has_method("set_message"):
+		hud.call("set_message", "被守卫抓住了！失去 1 颗心，0.8 秒内无敌", 2.6)
+	if int(player.call("get_health_halves")) <= 0:
+		_trigger_failure()
+
+
+func _trigger_failure() -> void:
+	if _game_over or _victory:
+		return
 	_game_over = true
+	_cancel_supply_search()
 	player.input_enabled = false
 	player.velocity = Vector3.ZERO
 	player.clear_joystick_input()
@@ -1292,20 +1341,248 @@ func _find_nearest_cart() -> Node3D:
 	return best
 
 
+func _build_supply_cabinets() -> void:
+	var root := Node3D.new()
+	root.name = "SupplyCabinets"
+	add_child(root)
+	var cabinet_list: Array = _level.get("supply_cabinets", [])
+	for i in cabinet_list.size():
+		var data_v: Variant = cabinet_list[i]
+		var position_data := Vector3.ZERO
+		if data_v is Vector3:
+			position_data = data_v as Vector3
+		elif data_v is Dictionary:
+			position_data = (data_v as Dictionary).get("position", Vector3.ZERO)
+		else:
+			continue
+		var cabinet := SupplyCabinetScript.new()
+		cabinet.name = "SupplyCabinet_%d" % i
+		cabinet.position = Vector3(position_data.x, 0.0, position_data.z)
+		cabinet.connect("search_finished", _on_supply_cabinet_search_finished.bind(cabinet))
+		root.add_child(cabinet)
+		_supply_cabinets.append(cabinet)
+
+
+func _find_nearest_supply_cabinet() -> Node:
+	var best: Node = null
+	var best_distance: float = HealthCfg.SUPPLY_CABINET_INTERACT_DISTANCE
+	for cabinet_v in _supply_cabinets:
+		if cabinet_v == null or not is_instance_valid(cabinet_v) or not cabinet_v is Node3D:
+			continue
+		var cabinet := cabinet_v as Node3D
+		if cabinet.has_method("is_searched") and bool(cabinet.call("is_searched")):
+			continue
+		var distance := _flat_distance(player.global_position, cabinet.global_position)
+		if distance <= best_distance:
+			best_distance = distance
+			best = cabinet
+	return best
+
+
+func _find_nearest_hiding_cabinet() -> Node:
+	var best: Node = null
+	var best_distance: float = Stealth.CABINET_INTERACT_DISTANCE
+	for cabinet_v in _cabinets:
+		if cabinet_v == null or not is_instance_valid(cabinet_v):
+			continue
+		if bool(cabinet_v.call("is_occupied")):
+			continue
+		var distance := _flat_distance(player.global_position, cabinet_v.global_position)
+		if distance <= best_distance:
+			best_distance = distance
+			best = cabinet_v
+	return best
+
+
+func _start_supply_search(cabinet: Node) -> void:
+	if cabinet == null or not is_instance_valid(cabinet):
+		return
+	if not bool(cabinet.call("begin_search", player.global_position)):
+		return
+	_searching_supply_cabinet = cabinet
+	AudioManager.play_sfx("ui_click")
+	if hud.has_method("set_message"):
+		hud.call("set_message", "正在搜索物资柜…（保持靠近，不要移动）", 1.4)
+	if hud.has_method("set_search_progress"):
+		hud.call("set_search_progress", 0.0)
+
+
+func _cancel_supply_search() -> void:
+	if _searching_supply_cabinet != null and is_instance_valid(_searching_supply_cabinet):
+		if _searching_supply_cabinet.has_method("cancel_search"):
+			_searching_supply_cabinet.call("cancel_search")
+	_searching_supply_cabinet = null
+	if hud != null and hud.has_method("set_search_progress"):
+		hud.call("set_search_progress", 0.0)
+
+
+func _update_supply_cabinet_search(delta: float) -> void:
+	if _searching_supply_cabinet == null:
+		return
+	if not is_instance_valid(_searching_supply_cabinet):
+		_searching_supply_cabinet = null
+		if hud != null and hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+		return
+	if player.has_method("is_stunned") and bool(player.call("is_stunned")):
+		_cancel_supply_search()
+		if hud.has_method("set_message"):
+			hud.call("set_message", "搜索被打断", 1.6)
+		return
+	var status: String = String(_searching_supply_cabinet.call("update_search", delta, player.global_position))
+	if status == "progress":
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", float(_searching_supply_cabinet.call("get_search_progress")))
+	elif status == "cancel":
+		_searching_supply_cabinet = null
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+		if hud.has_method("set_message"):
+			hud.call("set_message", "搜索被打断", 1.6)
+	elif status == "done":
+		# search_finished 信号已经同步触发，_on_supply_cabinet_search_finished 里生成药包。
+		_searching_supply_cabinet = null
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+	elif status == "idle":
+		_searching_supply_cabinet = null
+		if hud.has_method("set_search_progress"):
+			hud.call("set_search_progress", 0.0)
+
+
+func _on_supply_cabinet_search_finished(dropped: bool, cabinet: Node) -> void:
+	if _game_over or _victory:
+		return
+	if not dropped:
+		AudioManager.play_sfx("ui_click")
+		if hud.has_method("set_message"):
+			hud.call("set_message", "物资柜是空的", 2.0)
+		return
+	var kind: String = HealthCfg.pick_random_kind(_loot_rng)
+	var drop_position := Vector3.ZERO
+	if cabinet != null and is_instance_valid(cabinet):
+		drop_position = cabinet.call("get_drop_position")
+	_spawn_medkit(kind, drop_position)
+	var info: Dictionary = HealthCfg.get_medkit_info(kind)
+	AudioManager.play_sfx("pickup")
+	if hud.has_method("set_message"):
+		hud.call("set_message", "物资柜掉出了%s：%s" % [String(info.get("name", "药包")), String(info.get("description", ""))], 3.0)
+
+
+func _spawn_medkit(kind: String, spawn_position: Vector3) -> void:
+	_medkit_counter += 1
+	var medkit := MedkitPickupScript.new()
+	medkit.name = "Medkit_%d" % _medkit_counter
+	medkit.position = Vector3(spawn_position.x, 0.0, spawn_position.z)
+	medkit.call("configure", kind)
+	add_child(medkit)
+	_medkits.append(medkit)
+
+
+func _update_medkit_pickups() -> void:
+	for i in range(_medkits.size() - 1, -1, -1):
+		var medkit_v = _medkits[i]
+		if medkit_v == null or not is_instance_valid(medkit_v) or not medkit_v is Node3D:
+			_medkits.remove_at(i)
+			continue
+		var medkit := medkit_v as Node3D
+		if _flat_distance(player.global_position, medkit.global_position) > HealthCfg.MEDKIT_PICKUP_RADIUS:
+			continue
+		_collect_medkit(medkit)
+		_medkits.remove_at(i)
+		medkit.queue_free()
+
+
+func _collect_medkit(medkit: Node3D) -> void:
+	var kind: String = "small"
+	if medkit.has_method("get_kind"):
+		kind = String(medkit.call("get_kind"))
+	var info: Dictionary = HealthCfg.get_medkit_info(kind)
+	var display_name := String(info.get("name", "药包"))
+	var used: bool = bool(player.call("add_medkit", kind, 1))
+	if not used:
+		if hud.has_method("set_message"):
+			hud.call("set_message", "生命已满，%s 未生效" % display_name, 2.0)
+		return
+	AudioManager.play_sfx("pickup")
+	if kind == HealthCfg.MEDKIT_KIND_MEDIUM:
+		if hud.has_method("set_message"):
+			hud.call("set_message", "使用%s：6 秒内持续恢复 1.5 颗心（不会被打断）" % display_name, 2.8)
+	elif kind == HealthCfg.MEDKIT_KIND_SMALL:
+		if hud.has_method("set_message"):
+			hud.call("set_message", "%s已存入背包：按 3 使用（回复 1 颗心）" % display_name, 2.8)
+	else:
+		if hud.has_method("set_message"):
+			hud.call("set_message", "%s已存入背包：按 4 使用（回复全部生命）" % display_name, 2.8)
+
+
+func _on_small_medkit_requested() -> void:
+	if _game_over or _victory:
+		return
+	if int(player.call("get_small_medkit_count")) <= 0:
+		if hud.has_method("set_message"):
+			hud.call("set_message", "没有小药包", 1.6)
+		return
+	if not bool(player.call("use_small_medkit")):
+		var msg := "生命已满" if int(player.call("get_health_halves")) >= int(player.call("get_max_health_halves")) else "现在无法使用药包"
+		if hud.has_method("set_message"):
+			hud.call("set_message", msg, 1.6)
+		AudioManager.play_sfx("ui_click")
+		return
+	AudioManager.play_sfx("pickup")
+	if hud.has_method("set_message"):
+		hud.call("set_message", "使用小药包：恢复 1 颗心", 2.0)
+
+
+func _on_large_medkit_requested() -> void:
+	if _game_over or _victory:
+		return
+	if int(player.call("get_large_medkit_count")) <= 0:
+		if hud.has_method("set_message"):
+			hud.call("set_message", "没有大药包", 1.6)
+		return
+	if not bool(player.call("use_large_medkit")):
+		var msg := "生命已满" if int(player.call("get_health_halves")) >= int(player.call("get_max_health_halves")) else "现在无法使用药包"
+		if hud.has_method("set_message"):
+			hud.call("set_message", msg, 1.6)
+		AudioManager.play_sfx("ui_click")
+		return
+	AudioManager.play_sfx("pickup")
+	if hud.has_method("set_message"):
+		hud.call("set_message", "使用大药包：生命已全部恢复", 2.0)
+
+
+func get_supply_cabinets() -> Array:
+	return _supply_cabinets
+
+
+func get_medkits() -> Array:
+	return _medkits
+
+
+func _set_hud_hearts() -> void:
+	if hud.has_method("set_hearts"):
+		hud.call("set_hearts", player.get_health_halves(), player.get_max_health_halves())
+
+
 func _update_cart_push() -> void:
 	if _carts.is_empty():
 		return
-	var holding: bool = Input.is_action_pressed("interact")
-	if not holding and hud.has_method("is_interact_held") and bool(hud.call("is_interact_held")):
-		holding = true
-	var can_push: bool = holding and not _game_over and not _victory
+	var can_push: bool = not _game_over and not _victory
 	if can_push and player.has_method("is_hidden") and bool(player.call("is_hidden")):
 		can_push = false
 	if can_push and player.has_method("is_stunned") and bool(player.call("is_stunned")):
 		can_push = false
 	if can_push and not player.input_enabled:
 		can_push = false
-	var target_cart: Node3D = _find_nearest_cart() if can_push else null
+	if can_push and _pushed_cart != null:
+		if not is_instance_valid(_pushed_cart):
+			_pushed_cart = null
+		elif _flat_distance(player.global_position, _pushed_cart.global_position) > CartCfg.INTERACT_DISTANCE * 1.35:
+			_release_pushed_cart("推车已脱手", false)
+	if not can_push and _pushed_cart != null:
+		_release_pushed_cart("", false)
+	var target_cart: Node3D = _pushed_cart if (can_push and _pushed_cart != null and is_instance_valid(_pushed_cart)) else null
 	for cart_v in _carts:
 		if cart_v == null or not is_instance_valid(cart_v):
 			continue
@@ -1320,7 +1597,25 @@ func _update_cart_push() -> void:
 			cart.call("set_push_input", false, Vector3.ZERO)
 
 
+func _grab_cart(cart: Node3D) -> void:
+	_pushed_cart = cart
+	AudioManager.play_sfx("ui_click")
+	if hud.has_method("set_message"):
+		hud.call("set_message", "已抓住推车：再按互动键脱手，松手会滑行一段", 1.8)
+
+
+func _release_pushed_cart(message: String = "", play_click: bool = true) -> void:
+	if _pushed_cart != null and is_instance_valid(_pushed_cart):
+		_pushed_cart.call("set_push_input", false, Vector3.ZERO)
+	_pushed_cart = null
+	if play_click:
+		AudioManager.play_sfx("ui_click")
+	if message != "" and hud.has_method("set_message"):
+		hud.call("set_message", message, 1.4)
+
+
 func _stop_cart_pushing() -> void:
+	_pushed_cart = null
 	for cart_v in _carts:
 		if cart_v != null and is_instance_valid(cart_v):
 			cart_v.call("set_push_input", false, Vector3.ZERO)

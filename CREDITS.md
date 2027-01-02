@@ -50,6 +50,13 @@
 - 生成：`tools/generate_textures.py`（Python + NumPy + Pillow，固定随机种子，正弦/噪声程序化生成）
 - 用途（2027-01-02 第二轮按用户参考图重做）：`floor_tiles.png` 深蓝灰石板 2×2 板缝与磨损，用于所有地面；`wall_panel.png` 暖灰石砌错缝大块与风化纹理，用于墙体石材面；`wall_top.png` 浅色石质压顶/顶面纹理，用于墙顶与压顶带；`crate_wood.png` 暖棕横向木板与钉头，用于木箱/木色掩体；`metal_drum.png` 拉丝钢与锈迹，用于油桶、柜体与把手；`metal_door.png` 双开钢门/横档/铆钉，用于躲藏柜柜门。
 
+### UI 图标（0.5 生命系统新增）
+
+- 文件：`assets/ui/heart_full.png`、`assets/ui/heart_half.png`、`assets/ui/heart_empty.png`
+- 生成：`tools/generate_ui_icons.py`（Python + Pillow 程序绘制，固定尺寸心形图标，满/半/空三态）
+- 用途：HUD 顶部生命值显示（3 颗心，按半心扣血）；项目原创，不含第三方素材。
+- 许可证：CC0 1.0 Universal（项目原创贡献）— 见 `licenses/Project-Generated-CC0.txt`
+
 ### Blender 环境模型（GLB）
 
 - 文件：`assets/models/environment/crate.glb`、`barrel.glb`、`beveled_beam.glb`、`lamp.glb`、`cart.glb`

@@ -13,6 +13,9 @@ signal stunned_changed(stunned: bool)
 signal equipment_changed
 signal taser_used(target: Node3D, from_position: Vector3, to_position: Vector3)
 signal pistol_fired(from_position: Vector3, to_position: Vector3)
+signal health_changed(health_half: int, max_half: int)
+signal medkits_changed(small_count: int, large_count: int)
+signal healing_changed(active: bool)
 
 enum MoveMode { STAND, CROUCH, SPRINT }
 
@@ -20,6 +23,7 @@ const Cfg = preload("res://config/movement_config.gd")
 const InputSetup = preload("res://scripts/core/input_setup.gd")
 const Stealth = preload("res://config/stealth_config.gd")
 const EquipmentCfg = preload("res://config/equipment_config.gd")
+const HealthCfg = preload("res://config/health_config.gd")
 const WEAPON_MESH_NAMES := ["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Knife", "Throwable"]
 
 @export var initial_facing_yaw_degrees := 180.0
@@ -38,6 +42,8 @@ var taser_charges := EquipmentCfg.TASER_START_CHARGES
 var has_pistol := false
 var pistol_ammo := 0
 var selected_item := 0
+var _small_medkits := 0
+var _large_medkits := 0
 
 
 var _anim_player: AnimationPlayer
@@ -55,6 +61,13 @@ var _stunned := false
 var _stun_timer := 0.0
 var _taser_cooldown := 0.0
 var _pistol_cooldown := 0.0
+var _health_half: int = HealthCfg.MAX_HEALTH_HALVES
+var _invulnerable_left := 0.0
+var _invuln_blink_timer := 0.0
+var _heal_buffer := 0.0
+var _heal_accum := 0.0
+var _heal_rate := 0.5
+var _healing := false
 
 
 func _ready() -> void:
@@ -63,6 +76,7 @@ func _ready() -> void:
 	stones = Stealth.STARTING_STONES
 	stamina = Cfg.STAMINA_MAX
 	taser_charges = EquipmentCfg.TASER_START_CHARGES
+	_health_half = HealthCfg.MAX_HEALTH_HALVES
 	collision_layer = Cfg.COLLISION_LAYER
 	collision_mask = Cfg.COLLISION_MASK
 	floor_snap_length = 0.2
@@ -78,6 +92,14 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("use_small_medkit"):
+		use_small_medkit()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("use_large_medkit"):
+		use_large_medkit()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("interact"):
 		if _hidden or (input_enabled and not _stunned):
 			interact_requested.emit()
@@ -120,6 +142,7 @@ func _physics_process(delta: float) -> void:
 	_throw_cooldown = maxf(0.0, _throw_cooldown - delta)
 	_taser_cooldown = maxf(0.0, _taser_cooldown - delta)
 	_pistol_cooldown = maxf(0.0, _pistol_cooldown - delta)
+	_update_health_state(delta)
 	if _stunned:
 		_stun_timer = maxf(0.0, _stun_timer - delta)
 		if _stun_timer <= 0.0:
@@ -466,6 +489,155 @@ func apply_hit(hit: Dictionary) -> void:
 	var kind := String(hit.get("kind", ""))
 	if kind == "stun":
 		apply_stun(float(hit.get("duration", 0.0)))
+
+
+func _update_health_state(delta: float) -> void:
+	if _invulnerable_left > 0.0:
+		_invulnerable_left = maxf(0.0, _invulnerable_left - delta)
+		_invuln_blink_timer += delta
+		if not _hidden:
+			var blink_step := int(floor(_invuln_blink_timer / HealthCfg.INVULNERABILITY_BLINK_INTERVAL))
+			model.visible = blink_step % 2 == 0
+		if _invulnerable_left <= 0.0:
+			_invuln_blink_timer = 0.0
+			if not _hidden:
+				model.visible = true
+	if _healing:
+		if _health_half >= HealthCfg.MAX_HEALTH_HALVES:
+			_stop_healing()
+			return
+		var heal_step := _heal_rate * delta
+		_heal_buffer = maxf(0.0, _heal_buffer - heal_step)
+		_heal_accum += heal_step
+		while _heal_accum >= 1.0 and _health_half < HealthCfg.MAX_HEALTH_HALVES:
+			_heal_accum -= 1.0
+			_health_half += 1
+			health_changed.emit(_health_half, HealthCfg.MAX_HEALTH_HALVES)
+		if _health_half >= HealthCfg.MAX_HEALTH_HALVES or _heal_buffer <= 0.0001:
+			_stop_healing()
+
+
+func _stop_healing() -> void:
+	var was_healing := _healing
+	_healing = false
+	_heal_buffer = 0.0
+	_heal_accum = 0.0
+	if was_healing:
+		healing_changed.emit(false)
+
+
+func get_health_halves() -> int:
+	return _health_half
+
+
+func get_max_health_halves() -> int:
+	return HealthCfg.MAX_HEALTH_HALVES
+
+
+func get_health_ratio() -> float:
+	return clampf(float(_health_half) / float(HealthCfg.MAX_HEALTH_HALVES), 0.0, 1.0)
+
+
+func is_invulnerable() -> bool:
+	return _invulnerable_left > 0.0
+
+
+func get_invulnerability_remaining() -> float:
+	return maxf(_invulnerable_left, 0.0)
+
+
+func is_healing() -> bool:
+	return _healing
+
+
+func get_healing_remaining() -> float:
+	return _heal_buffer
+
+
+func can_take_capture_damage() -> bool:
+	return input_enabled and _invulnerable_left <= 0.0 and _health_half > 0
+
+
+## 被敌人抓住时扣 1 颗心并进入 0.8 秒无敌；返回是否实际扣血。
+func take_capture_damage() -> bool:
+	if not can_take_capture_damage():
+		return false
+	_health_half = maxi(0, _health_half - HealthCfg.CAPTURE_DAMAGE_HALVES)
+	_invulnerable_left = HealthCfg.INVULNERABILITY_SECONDS
+	_invuln_blink_timer = 0.0
+	health_changed.emit(_health_half, HealthCfg.MAX_HEALTH_HALVES)
+	return true
+
+
+func heal_halves(amount: int) -> int:
+	if amount <= 0 or _health_half >= HealthCfg.MAX_HEALTH_HALVES:
+		return 0
+	var healed := mini(amount, HealthCfg.MAX_HEALTH_HALVES - _health_half)
+	if healed <= 0:
+		return 0
+	_health_half += healed
+	health_changed.emit(_health_half, HealthCfg.MAX_HEALTH_HALVES)
+	return healed
+
+
+func get_small_medkit_count() -> int:
+	return _small_medkits
+
+
+func get_large_medkit_count() -> int:
+	return _large_medkits
+
+
+func can_use_medkit() -> bool:
+	return input_enabled and not _stunned and _health_half < HealthCfg.MAX_HEALTH_HALVES
+
+
+func use_small_medkit() -> bool:
+	if _small_medkits <= 0 or not can_use_medkit():
+		return false
+	if heal_halves(int(HealthCfg.MEDKIT_INFO[HealthCfg.MEDKIT_KIND_SMALL]["heal_halves"])) <= 0:
+		return false
+	_small_medkits -= 1
+	medkits_changed.emit(_small_medkits, _large_medkits)
+	return true
+
+
+func use_large_medkit() -> bool:
+	if _large_medkits <= 0 or not can_use_medkit():
+		return false
+	if heal_halves(int(HealthCfg.MEDKIT_INFO[HealthCfg.MEDKIT_KIND_LARGE]["heal_halves"])) <= 0:
+		return false
+	_large_medkits -= 1
+	medkits_changed.emit(_small_medkits, _large_medkits)
+	return true
+
+
+## 物资柜掉落的药包：小/大药包存入背包；中药包立即开始 6 秒持续恢复（不被打断）。
+func add_medkit(kind: String, amount: int = 1) -> bool:
+	if amount <= 0:
+		return false
+	match kind:
+		HealthCfg.MEDKIT_KIND_SMALL:
+			_small_medkits += amount
+			medkits_changed.emit(_small_medkits, _large_medkits)
+			return true
+		HealthCfg.MEDKIT_KIND_LARGE:
+			_large_medkits += amount
+			medkits_changed.emit(_small_medkits, _large_medkits)
+			return true
+		HealthCfg.MEDKIT_KIND_MEDIUM:
+			if _health_half >= HealthCfg.MAX_HEALTH_HALVES:
+				return false
+			var info: Dictionary = HealthCfg.get_medkit_info(HealthCfg.MEDKIT_KIND_MEDIUM)
+			var halves := float(info.get("heal_halves", 3))
+			var seconds := maxf(float(info.get("heal_seconds", 6.0)), 0.01)
+			_heal_rate = halves / seconds
+			_heal_buffer += halves
+			if not _healing:
+				_healing = true
+				healing_changed.emit(true)
+			return true
+	return false
 
 
 func get_taser_charges() -> int:

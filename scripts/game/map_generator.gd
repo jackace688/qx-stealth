@@ -308,7 +308,7 @@ static func _try_generate(seed: int) -> Dictionary:
 	_shuffle_cells(remaining_cells, rng)
 	var landmines: Array = []
 	## 为手枪/弹药和手推车至少预留一些普通地面格，避免地雷把剩余格子全部占完。
-	var weapon_reserve: int = Spec.PISTOL_PICKUP_COUNT + Spec.AMMO_PICKUP_COUNT_MAX + Spec.CART_COUNT_MAX
+	var weapon_reserve: int = Spec.PISTOL_PICKUP_COUNT + Spec.AMMO_PICKUP_COUNT_MAX + Spec.CART_COUNT_MAX + Spec.SUPPLY_CABINET_COUNT_MAX
 	var mine_pool_size: int = key_mine_candidates.size() + maxi(remaining_cells.size() - weapon_reserve, 0)
 	var landmine_count: int = mini(rng.randi_range(Spec.LANDMINE_COUNT_MIN, Spec.LANDMINE_COUNT_MAX), mine_pool_size)
 	for i in range(landmine_count):
@@ -357,6 +357,20 @@ static func _try_generate(seed: int) -> Dictionary:
 		})
 		protected[cart_cell] = true
 
+	var supply_cabinets: Array = []
+	var supply_count: int = mini(rng.randi_range(Spec.SUPPLY_CABINET_COUNT_MIN, Spec.SUPPLY_CABINET_COUNT_MAX), remaining_cells.size())
+	for i in range(supply_count):
+		var supply_cell: Vector2i = remaining_cells.pop_back()
+		var supply_center: Vector3 = _cell_center_world(supply_cell, 0.0)
+		supply_cabinets.append({
+			"position": Vector3(
+				supply_center.x + rng.randf_range(-0.25, 0.25),
+				0.0,
+				supply_center.z + rng.randf_range(-0.25, 0.25)
+			),
+		})
+		protected[supply_cell] = true
+
 	var level_name: String = "随机地图 · 种子 %d" % seed
 	var summary: String = "出生点 → %s → 撤离点（%d 个房间·%d 名敌人）" % [target_name, room_count, enemy_list.size()]
 	return {
@@ -380,6 +394,7 @@ static func _try_generate(seed: int) -> Dictionary:
 		"landmines": landmines,
 		"weapon_pickups": weapon_pickups,
 		"carts": carts,
+		"supply_cabinets": supply_cabinets,
 		"lamps": lamps,
 		"props": props,
 		"barrels": barrels,

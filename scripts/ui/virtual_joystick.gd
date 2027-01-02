@@ -19,7 +19,19 @@ var _mouse_active := false
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
+	visibility_changed.connect(_on_visibility_changed)
 	queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if is_visible_in_tree():
+			reset_value()
+
+
+func _on_visibility_changed() -> void:
+	if not is_visible_in_tree():
+		reset_value()
 
 
 func _input(event: InputEvent) -> void:
@@ -32,7 +44,7 @@ func _input(event: InputEvent) -> void:
 				_touch_index = touch.index
 				_update_from_pointer(touch.position)
 				get_viewport().set_input_as_handled()
-		elif touch.index == _touch_index:
+		elif touch.index == _touch_index and (not touch.pressed or touch.canceled):
 			_touch_index = -1
 			_set_value(Vector2.ZERO)
 			get_viewport().set_input_as_handled()
@@ -74,7 +86,11 @@ func _center_global() -> Vector2:
 
 
 func _is_inside_zone(viewport_point: Vector2) -> bool:
-	return viewport_point.distance_to(_center_global()) <= BASE_RADIUS * TOUCH_SLOP
+	if viewport_point.distance_to(_center_global()) <= BASE_RADIUS * TOUCH_SLOP:
+		return true
+	# 触屏断触修复：左下大片区域按下也算拖动摇杆，避免必须精确点在小圆里。
+	var viewport_size := get_viewport_rect().size
+	return viewport_point.x <= viewport_size.x * 0.45 and viewport_point.y >= viewport_size.y * 0.22 and viewport_point.y <= viewport_size.y
 
 
 func _update_from_pointer(viewport_point: Vector2) -> void:

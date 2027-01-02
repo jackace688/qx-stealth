@@ -60,6 +60,9 @@ const AMMO_PICKUP_COUNT_MAX := 2
 ## 0.5：随机地图手推车 1–2 辆（仅放在非关键路径的剩余地面格，避免堵住目标/撤离路线）。
 const CART_COUNT_MIN := 1
 const CART_COUNT_MAX := 2
+## 0.5：随机地图物资柜 2–3 个（只搜索一次，概率掉药包）。
+const SUPPLY_CABINET_COUNT_MIN := 2
+const SUPPLY_CABINET_COUNT_MAX := 3
 
 ## 地面／走廊与房间的低多边形色调（每间房从调色板取一种，避免整图一张底色）。
 const CORRIDOR_FLOOR_COLOR := Color(0.17, 0.20, 0.23, 1.0)

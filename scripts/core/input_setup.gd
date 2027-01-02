@@ -15,6 +15,8 @@ const ACTIONS := {
 	"fire_pistol": [KEY_R],
 	"select_item_1": [KEY_1],
 	"select_item_2": [KEY_2],
+	"use_small_medkit": [KEY_3],
+	"use_large_medkit": [KEY_4],
 	"debug_toggle": [KEY_F3],
 	"quality_toggle": [KEY_F8],
 	"toggle_touch_ui": [KEY_F9],
