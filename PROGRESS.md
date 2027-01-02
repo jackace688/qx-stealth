@@ -25,7 +25,7 @@
   - 临时检查脚本 `build/check_gen_update.gd`（不入库）对种子 1–120 生成检查：`GEN_CHECK OK seeds=120 avg_mines=9.84 avg_enemies=4.85`，地雷全部 8–12、敌人全部 4–6，退出码 0。
   - `godot --headless --path . --import` 退出码 0；`godot --headless --path . --quit-after 3 res://scenes/main.tscn` 退出码 0（无脚本/场景加载报错）。
   - Web 导出 `godot --headless --path . --export-release "Web" build/web/index.html` 退出码 0：9 个文件，`index.html` 307,723 B、`index.pck` 3,200,300 B、`index.wasm` 32,012,415 B、`index.js` 282,807 B；`GODOT_THREADS_ENABLED=false`；本地 Chrome 截图确认主菜单动态背景渲染正常（`build/menu-bg-live.png`，不入库）；未做游戏内自动试玩与冒烟测试，待用户试玩验收。
-- 提交与部署：待写入本次提交哈希与 GitHub Actions 运行结果。
+- 提交与部署：提交 `d2b348b`「0.4: 主菜单动态背景与难度提升（更多地雷/敌人/关键路线巡逻）」已推送 `main`；GitHub Actions 运行 `53233713069` 的 build 与 deploy 全部 success，线上正式入口 `https://ikun-god.ccwu.cc/`（如仍看到旧版请强制刷新或加 `?v=048`）。未进行线上自动试玩，具体手感与难度待用户试玩验收。
 
 ### 2027-01-02 0.4 后续：Web 启动加载页/加载动画（用户要求）
 
