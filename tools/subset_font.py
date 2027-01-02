@@ -5,23 +5,28 @@
     python tools/subset_font.py
 
 行为：
-- 扫描项目中的 .gd / .tscn / .tres / .json / .csv 文本，收集全部字符；
+- 扫描项目中的 .gd / .tscn / .tres / .json / .csv / .html 文本，收集全部字符；
 - 额外保留可打印 ASCII 与常用中文标点/符号；
 - 从 tools/font_source/NotoSansSC-Regular.otf 生成
   assets/fonts/NotoSansSC-Subset.otf，并写出字符清单 tools/font_charset.txt。
+- 同时把新子集字体以 base64 内嵌到 export/web_shell.html 的加载页 CSS 标记之间，
+  确保 Web 启动加载页（引擎启动前）也有中文字体可用。
 
 新增界面文字后请重新运行本脚本，并提交更新后的子集字体。
 """
 from __future__ import annotations
 
 import sys
+import base64
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_FONT = ROOT / "tools" / "font_source" / "NotoSansSC-Regular.otf"
 OUTPUT_FONT = ROOT / "assets" / "fonts" / "NotoSansSC-Subset.otf"
 CHARSET_FILE = ROOT / "tools" / "font_charset.txt"
-SCAN_SUFFIXES = {".gd", ".tscn", ".tres", ".json", ".csv"}
+HTML_SHELL = ROOT / "export" / "web_shell.html"
+SCAN_SUFFIXES = {".gd", ".tscn", ".tres", ".json", ".csv", ".html"}
 SKIP_DIRS = {".git", ".godot", "build", "tools"}
 
 # 始终保留：可打印 ASCII + 常用中文标点/符号（防止简单文案或输入缺字）
@@ -80,6 +85,8 @@ def main() -> int:
     finally:
         font.close()
 
+    embed_font_in_web_shell()
+
     cjk = sum(1 for ch in charset if "\u4e00" <= ch <= "\u9fff")
     print(f"[subset] 字符总数 {len(charset)}（汉字 {cjk}）")
     print(
@@ -87,6 +94,28 @@ def main() -> int:
         f"（{OUTPUT_FONT.stat().st_size} 字节）"
     )
     return 0
+
+
+def embed_font_in_web_shell() -> None:
+    if not HTML_SHELL.is_file():
+        return
+    html = HTML_SHELL.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"/\*__LOADING_FONT_START__\*/.*?/\*__LOADING_FONT_END__\*/",
+        re.DOTALL,
+    )
+    if not pattern.search(html):
+        print("[subset] 警告：web_shell.html 缺少加载字体标记，未内嵌", file=sys.stderr)
+        return
+    encoded = base64.b64encode(OUTPUT_FONT.read_bytes()).decode("ascii")
+    css = (
+        "/*__LOADING_FONT_START__*/"
+        "@font-face { font-family: \"QxSubset\"; font-style: normal; font-weight: 400;"
+        f" font-display: swap; src: url(data:font/otf;base64,{encoded}) format(\"opentype\"); }}"
+        "/*__LOADING_FONT_END__*/"
+    )
+    HTML_SHELL.write_text(pattern.sub(lambda _m: css, html, count=1), encoding="utf-8", newline="\n")
+    print(f"[subset] 已把字体内嵌到 {HTML_SHELL.relative_to(ROOT).as_posix()}")
 
 
 if __name__ == "__main__":

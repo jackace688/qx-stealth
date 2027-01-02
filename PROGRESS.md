@@ -4,13 +4,26 @@
 
 ## 当前状态
 
-- 当前版本：**0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人）**（在 0.3 基础上新增电击器、消音手枪、有限弹药、体力条、地雷“眩晕 + 升星 + 引敌”、通用受击接口、道具基类；随机地图扩大至 60×48 米、6–8 房间、3–4 名基础敌人；待用户试玩验收）
+- 当前版本：**0.4 道具与武器（含体力、地雷、扩大随机地图与更多敌人）**（在 0.3 基础上新增电击器、消音手枪、有限弹药、体力条、地雷“眩晕 + 升星 + 引敌”、通用受击接口、道具基类；随机地图扩大至 60×48 米、6–8 房间、3–4 名基础敌人；并新增 Web 启动加载动画/加载页；待用户试玩验收）
 - 正式线上地址：https://ikun-god.ccwu.cc/ （Cloudflare Worker 反代到 GitHub Pages）
 - Pages 源站：https://jackace688.github.io/qx-stealth/
 - 已完成：阶段 1、2、3（含边缘闪烁修复）、4、5（用户已验收）；0.2 潜行深度（躲藏柜、扔石子、三关）；0.2R 随机大地图与事件（墙体接缝多轮修复，最新相关提交 d0db361 后用户确认接缝问题解决）；0.3 通缉星级 1–3 星（含 2027-01-02 门楣接缝/性能修复，提交 f1ab201 及之前 9b726cf）；0.4 代码实现与本地导出通过（本轮实现；详细记录见下方 0.4 段，待提交/上线/用户试玩验收）
 - 下一步：补齐 PROGRESS 记录并提交推送 0.4 改动，确认 GitHub Actions 导出发布成功；用户试玩 0.4 并反馈问题；0.5 打磨（音效、新手引导、模型贴图、手机体验、难度分级）与 5 星大规模追捕扩展按 ROADMAP 待后续确认，不提前做；手机真机帧率与触控完整流程仍需用户在手机上实测
 
 ## 阶段记录
+
+### 2027-01-02 0.4 后续：Web 启动加载页/加载动画（用户要求）
+
+- 需求：用户反馈当前 Web 启动时是 Godot 默认画面、显得廉价，要求写加载动画；同时反馈地雷偏少、仍容易通关（难度方案待确认后再改数值）；询问主菜单（图一）是否可加动态背景，并说明先问、别生成，因此本轮未做动态背景、未改地雷/难度配置。
+- 实现：
+  - 新增 `export/web_shell.html`：自定义 Web 导出 HTML 外壳，替换默认加载页。暗色潜行主题：动态光晕、透视网格、扫描线、环形扫描+菱形核心动画、标题“潜行 / TACTICAL INFILTRATION”、进度条与百分比、阶段文案（正在潜入现场/正在搬运装备/正在部署现场/即将进入）、4 条轮换提示、缺少浏览器特性或加载失败提示、加载完成后遮罩淡出；纯 CSS + 内联 JS，无外部图片/字体请求；处理横屏、小屏高度、safe-area 与 `prefers-reduced-motion`。
+  - `export_presets.cfg`：`html/custom_html_shell="res://export/web_shell.html"`；保持 `variant/thread_support=false`。
+  - `tools/subset_font.py`：扫描后缀加入 `.html`，并在裁剪后把 `assets/fonts/NotoSansSC-Subset.otf` 以 base64 自动内嵌到 `export/web_shell.html` 的 `/*__LOADING_FONT_START__*/…/*__LOADING_FONT_END__*/` 之间，保证引擎启动前加载页中文不依赖系统字体（内嵌字体家族名 `QxSubset`）。
+- 验证（遵循用户“不自测”要求，仅做必要构建/外观检查）：
+  - `python tools/subset_font.py` exit 0：789 字符（657 汉字），`assets/fonts/NotoSansSC-Subset.otf` 219,468 B；加载页非 ASCII 字符缺字 0。
+  - Godot `--headless --import` exit 0；`--headless --export-release "Web" build/web/index.html` exit 0；`build/web/index.html` 307,723 B（含内嵌字体），`index.pck` 3,193,720 B，`GODOT_PLACEHOLDER` 无残留。
+  - 本地 Chrome 无头截图 `build/loading-screen-2.png` 确认加载页排版、内嵌中文字体与动画正常；未做游戏内自动试玩。
+- 提交与部署：待本次改动提交并推送后由 GitHub Actions 自动导出发布，线上状态待确认。
 
 ### 2027-01-02 0.4 道具与武器（已实现并本地导出，待提交上线与用户试玩验收）
 
