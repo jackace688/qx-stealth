@@ -36,9 +36,9 @@ func _ready() -> void:
 
 func _build() -> void:
 	var size: Vector3 = Stealth.CABINET_SIZE
-	_body_material = _make_material(Stealth.CABINET_BODY_COLOR, 0.86, TEX_WALL_PANEL, 0.8)
-	_door_material = _make_material(Stealth.CABINET_DOOR_COLOR, 0.72, TEX_METAL_DOOR, 0.85, 0.15)
-	_handle_material = _make_material(Stealth.CABINET_HANDLE_COLOR, 0.35, TEX_METAL_DRUM, 2.2, 0.5)
+	_body_material = _make_material(Color(0.86, 0.88, 0.92, 1.0), 0.68, TEX_METAL_DRUM, 0.75, 0.22)
+	_door_material = _make_material(Color(0.90, 0.92, 0.96, 1.0), 0.58, TEX_METAL_DOOR, 0.9, 0.28)
+	_handle_material = _make_material(Color(0.82, 0.68, 0.40, 1.0), 0.38, TEX_METAL_DRUM, 2.2, 0.55)
 	_ring_material = _make_emissive_material(Stealth.CABINET_DEBUG_COLOR, 1.4)
 
 	var body_mesh := MeshInstance3D.new()
@@ -55,7 +55,7 @@ func _build() -> void:
 	var cap_mesh := BoxMesh.new()
 	cap_mesh.size = Vector3(size.x + 0.08, 0.1, size.z + 0.08)
 	top_cap.mesh = cap_mesh
-	top_cap.material_override = _make_material(Stealth.CABINET_TRIM_COLOR, 0.8)
+	top_cap.material_override = _make_material(Color(0.55, 0.57, 0.62, 1.0), 0.72)
 	top_cap.position = Vector3(0.0, size.y + 0.05, 0.0)
 	add_child(top_cap)
 

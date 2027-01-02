@@ -34,6 +34,9 @@ const TEX_WALL_PANEL := preload("res://assets/textures/wall_panel.png")
 const TEX_WALL_TOP := preload("res://assets/textures/wall_top.png")
 const TEX_WOOD := preload("res://assets/textures/crate_wood.png")
 const TEX_METAL_DRUM := preload("res://assets/textures/metal_drum.png")
+const WALL_PLINTH_HEIGHT := 0.28
+const WALL_CAP_BAND_HEIGHT := 0.30
+const WALL_DOOR_OPENING_HEIGHT := 2.05
 
 @onready var player: PlayerScript = $Player
 @onready var camera_rig: CameraRigScript = $CameraRig
@@ -644,99 +647,16 @@ func _build_walls() -> void:
 	var inner_walls: Array = _level.get("inner_walls", [])
 	var doorways: Array = _level.get("doorways", [])
 	var generated: bool = bool(_level.get("generated", false))
-	var generated_wall_rects: Array = []
 	if generated:
-		# 随机地图：内外墙同高同厚同色，合并为一组连续网格，接墙处不会错台或重叠。
+		# 随机地图：内外墙同高同厚同色，合并为一组连续网格；门楣也在同一个网格里生成，
+		# 不再使用叠在墙上的独立门框/门柱部件，避免接缝、缺口与共面闪烁。
 		var combined_walls: Array = []
 		combined_walls.append_array(outer_walls)
 		combined_walls.append_array(inner_walls)
 		_build_merged_walls(walls, "GeneratedWalls", combined_walls, Cfg.INNER_WALL_COLOR, true, doorways)
-		if not doorways.is_empty():
-			# 门洞净开口必须按“扩张后的墙矩形”计算：垂直墙本身会伸进门洞边缘线
-			# （约为半个墙厚），门框若按完整 3 米宽生成，其顶面与墙顶面共面重叠会闪烁。
-			generated_wall_rects = _expand_wall_rects_for_corners(_wall_list_to_rects(combined_walls), doorways)
 	else:
 		_build_merged_walls(walls, "OuterWalls", outer_walls, Cfg.OUTER_WALL_COLOR, true, doorways)
 		_build_merged_walls(walls, "InnerWalls", inner_walls, Cfg.INNER_WALL_COLOR, false, doorways)
-	if not doorways.is_empty():
-		var doorway_root := Node3D.new()
-		doorway_root.name = "Doorways"
-		add_child(doorway_root)
-		for i in range(doorways.size()):
-			var doorway: Dictionary = doorways[i]
-			if generated:
-				var segments: Array = _get_doorway_clear_segments(doorway, generated_wall_rects)
-				for segment_index in range(segments.size()):
-					var segment: Vector2 = segments[segment_index]
-					_add_doorway(doorway_root, "Doorway_%d_%d" % [i, segment_index], doorway, segment.x, segment.y)
-			else:
-				var door_pos: Vector3 = doorway.get("pos", Vector3.ZERO)
-				var door_axis: String = String(doorway.get("axis", "x"))
-				var door_width: float = float(doorway.get("width", MapSpec.CELL_SIZE))
-				var center_along: float = door_pos.x if door_axis == "x" else door_pos.z
-				_add_doorway(doorway_root, "Doorway_%d" % i, doorway, center_along - door_width * 0.5, center_along + door_width * 0.5)
-
-
-func _wall_list_to_rects(wall_list: Array) -> Array:
-	var rects: Array = []
-	for wall_v in wall_list:
-		var wall: Dictionary = wall_v
-		var center: Vector3 = wall["pos"]
-		var wall_size: Vector3 = wall["size"]
-		rects.append({
-			"x0": center.x - wall_size.x * 0.5,
-			"x1": center.x + wall_size.x * 0.5,
-			"z0": center.z - wall_size.z * 0.5,
-			"z1": center.z + wall_size.z * 0.5,
-		})
-	return rects
-
-
-## 计算门洞沿自身轴线方向的净开口（世界坐标区间数组）。
-## 门洞所在的墙线带上可能压着垂直延伸过来的墙段（伸进开口约半个墙厚），
-## 门框必须避开这些墙段，否则门楣/门柱顶面与墙顶面共面重叠会产生闪烁。
-func _get_doorway_clear_segments(doorway: Dictionary, expanded_rects: Array) -> Array:
-	var segments: Array = []
-	var pos: Vector3 = doorway.get("pos", Vector3.ZERO)
-	var axis: String = String(doorway.get("axis", "x"))
-	var width: float = float(doorway.get("width", MapSpec.CELL_SIZE))
-	var half_width: float = width * 0.5
-	var half_thickness: float = MapSpec.WALL_INTERIOR_THICKNESS * 0.5
-	var along_center: float = pos.x if axis == "x" else pos.z
-	var start: float = along_center - half_width
-	var end: float = along_center + half_width
-	var blockers: Array[Vector2] = []
-	for rect_v in expanded_rects:
-		var rect: Dictionary = rect_v
-		var rx0: float = float(rect["x0"])
-		var rx1: float = float(rect["x1"])
-		var rz0: float = float(rect["z0"])
-		var rz1: float = float(rect["z1"])
-		var block_start: float
-		var block_end: float
-		if axis == "x":
-			if rz1 <= pos.z - half_thickness + 0.001 or rz0 >= pos.z + half_thickness - 0.001:
-				continue
-			block_start = maxf(start, rx0)
-			block_end = minf(end, rx1)
-		else:
-			if rx1 <= pos.x - half_thickness + 0.001 or rx0 >= pos.x + half_thickness - 0.001:
-				continue
-			block_start = maxf(start, rz0)
-			block_end = minf(end, rz1)
-		if block_end - block_start > 0.001:
-			blockers.append(Vector2(block_start, block_end))
-	blockers.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
-	var cursor: float = start
-	for blocker in blockers:
-		if blocker.x > cursor + 0.05:
-			segments.append(Vector2(cursor, minf(blocker.x, end)))
-		cursor = maxf(cursor, blocker.y)
-		if cursor >= end:
-			break
-	if cursor < end - 0.05:
-		segments.append(Vector2(cursor, end))
-	return segments
 
 
 func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, color: Color, outer: bool, doorways: Array = []) -> void:
@@ -791,78 +711,174 @@ func _build_merged_walls(parent: Node3D, group_name: String, wall_list: Array, c
 func _build_merged_wall_mesh(rects: Array, height: float, color: Color, outer: bool, doorways: Array = []) -> ArrayMesh:
 	if rects.is_empty():
 		return null
-	rects = _expand_wall_rects_for_corners(rects, doorways)
+	# 把墙体和每个门洞上方的门楣当作同一组轴对齐盒体求并集（3D 体素合并），
+	# 只生成外露面；这样墙顶、门楣顶与门洞侧壁共享完全相同的顶点坐标，
+	# 既没有重复面（不会共面闪烁），也没有独立门框压墙造成的接缝。
+	var expanded_rects: Array = _expand_wall_rects_for_corners(rects, doorways)
+	var boxes: Array = []
+	for rect_v in expanded_rects:
+		var rect: Dictionary = rect_v
+		boxes.append({
+			"x0": float(rect["x0"]),
+			"x1": float(rect["x1"]),
+			"z0": float(rect["z0"]),
+			"z1": float(rect["z1"]),
+			"y0": 0.0,
+			"y1": height,
+		})
+	var door_bottom: float = WALL_DOOR_OPENING_HEIGHT
+	if door_bottom < 0.5 or height < door_bottom + 0.15:
+		door_bottom = 0.0
+	if door_bottom > 0.0:
+		for doorway_v in doorways:
+			if not doorway_v is Dictionary:
+				continue
+			var doorway: Dictionary = doorway_v
+			var pos: Vector3 = doorway.get("pos", Vector3.ZERO)
+			var axis: String = String(doorway.get("axis", "x"))
+			var width: float = float(doorway.get("width", MapSpec.CELL_SIZE))
+			var half_thickness: float = MapSpec.WALL_INTERIOR_THICKNESS * 0.5
+			if axis == "x":
+				boxes.append({
+					"x0": pos.x - width * 0.5,
+					"x1": pos.x + width * 0.5,
+					"z0": pos.z - half_thickness,
+					"z1": pos.z + half_thickness,
+					"y0": door_bottom,
+					"y1": height,
+				})
+			else:
+				boxes.append({
+					"x0": pos.x - half_thickness,
+					"x1": pos.x + half_thickness,
+					"z0": pos.z - width * 0.5,
+					"z1": pos.z + width * 0.5,
+					"y0": door_bottom,
+					"y1": height,
+				})
+	var plinth_top: float = WALL_PLINTH_HEIGHT if height > WALL_PLINTH_HEIGHT * 2.0 else 0.0
+	var cap_bottom: float = height - WALL_CAP_BAND_HEIGHT if height > WALL_CAP_BAND_HEIGHT * 2.0 else height
 	var x_values: Array[float] = []
 	var z_values: Array[float] = []
-	for rect_v in rects:
-		var rect: Dictionary = rect_v
-		x_values.append(float(rect["x0"]))
-		x_values.append(float(rect["x1"]))
-		z_values.append(float(rect["z0"]))
-		z_values.append(float(rect["z1"]))
+	var y_values: Array[float] = []
+	for box_v in boxes:
+		var box: Dictionary = box_v
+		x_values.append(float(box["x0"]))
+		x_values.append(float(box["x1"]))
+		z_values.append(float(box["z0"]))
+		z_values.append(float(box["z1"]))
+		y_values.append(float(box["y0"]))
+		y_values.append(float(box["y1"]))
+	if plinth_top > 0.01:
+		y_values.append(plinth_top)
+	if cap_bottom > 0.01 and cap_bottom < height - 0.01:
+		y_values.append(cap_bottom)
 	x_values.sort()
 	z_values.sort()
+	y_values.sort()
 	var xs: Array[float] = _dedupe_sorted_floats(x_values)
 	var zs: Array[float] = _dedupe_sorted_floats(z_values)
+	var ys: Array[float] = _dedupe_sorted_floats(y_values)
 	var occupied: Dictionary = {}
-	for ix in range(xs.size() - 1):
-		var cx: float = (xs[ix] + xs[ix + 1]) * 0.5
-		for iz in range(zs.size() - 1):
-			var cz: float = (zs[iz] + zs[iz + 1]) * 0.5
-			for rect_v in rects:
-				var rect: Dictionary = rect_v
-				if cx > float(rect["x0"]) - 0.0001 and cx < float(rect["x1"]) + 0.0001 and cz > float(rect["z0"]) - 0.0001 and cz < float(rect["z1"]) + 0.0001:
-					occupied[Vector2i(ix, iz)] = true
-					break
-	var side_verts: Array[Vector3] = []
-	var side_normals: Array[Vector3] = []
+	for iy in range(ys.size() - 1):
+		var layer_y0: float = ys[iy]
+		var layer_y1: float = ys[iy + 1]
+		var layer_mid: float = (layer_y0 + layer_y1) * 0.5
+		var layer_boxes: Array = []
+		for box_v in boxes:
+			var box: Dictionary = box_v
+			if layer_mid > float(box["y0"]) + 0.0001 and layer_mid < float(box["y1"]) - 0.0001:
+				layer_boxes.append(box)
+		if layer_boxes.is_empty():
+			continue
+		for ix in range(xs.size() - 1):
+			var cx: float = (xs[ix] + xs[ix + 1]) * 0.5
+			for iz in range(zs.size() - 1):
+				var cz: float = (zs[iz] + zs[iz + 1]) * 0.5
+				for box_v in layer_boxes:
+					var box: Dictionary = box_v
+					if cx > float(box["x0"]) - 0.0001 and cx < float(box["x1"]) + 0.0001 and cz > float(box["z0"]) - 0.0001 and cz < float(box["z1"]) + 0.0001:
+						occupied[Vector3i(ix, iy, iz)] = true
+						break
 	var top_verts: Array[Vector3] = []
 	var top_normals: Array[Vector3] = []
+	var side_verts: Array[Vector3] = []
+	var side_normals: Array[Vector3] = []
+	var plinth_verts: Array[Vector3] = []
+	var plinth_normals: Array[Vector3] = []
+	var cap_verts: Array[Vector3] = []
+	var cap_normals: Array[Vector3] = []
 	for cell_v in occupied.keys():
-		var cell: Vector2i = cell_v
+		var cell: Vector3i = cell_v
 		var x0: float = xs[cell.x]
 		var x1: float = xs[cell.x + 1]
-		var z0: float = zs[cell.y]
-		var z1: float = zs[cell.y + 1]
-		_append_mesh_quad(top_verts, top_normals, Vector3(x0, height, z0), Vector3(x1, height, z0), Vector3(x1, height, z1), Vector3(x0, height, z1), Vector3.UP)
-		if not occupied.has(Vector2i(cell.x - 1, cell.y)):
-			_append_mesh_quad(side_verts, side_normals, Vector3(x0, height, z0), Vector3(x0, height, z1), Vector3(x0, 0.0, z1), Vector3(x0, 0.0, z0), Vector3.LEFT)
-		if not occupied.has(Vector2i(cell.x + 1, cell.y)):
-			_append_mesh_quad(side_verts, side_normals, Vector3(x1, height, z1), Vector3(x1, height, z0), Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), Vector3.RIGHT)
-		if not occupied.has(Vector2i(cell.x, cell.y - 1)):
-			_append_mesh_quad(side_verts, side_normals, Vector3(x1, height, z0), Vector3(x0, height, z0), Vector3(x0, 0.0, z0), Vector3(x1, 0.0, z0), Vector3.FORWARD)
-		if not occupied.has(Vector2i(cell.x, cell.y + 1)):
-			_append_mesh_quad(side_verts, side_normals, Vector3(x0, height, z1), Vector3(x1, height, z1), Vector3(x1, 0.0, z1), Vector3(x0, 0.0, z1), Vector3.BACK)
+		var z0: float = zs[cell.z]
+		var z1: float = zs[cell.z + 1]
+		var y0: float = ys[cell.y]
+		var y1: float = ys[cell.y + 1]
+		if not occupied.has(Vector3i(cell.x, cell.y + 1, cell.z)):
+			_append_mesh_quad(top_verts, top_normals, Vector3(x0, y1, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x0, y1, z1), Vector3.UP)
+		if not occupied.has(Vector3i(cell.x, cell.y - 1, cell.z)):
+			# 门楣底面（门洞顶）向下，使用与墙面相同的石材。
+			_append_mesh_quad(side_verts, side_normals, Vector3(x0, y0, z0), Vector3(x0, y0, z1), Vector3(x1, y0, z1), Vector3(x1, y0, z0), Vector3.DOWN)
+		if y1 <= plinth_top + 0.001:
+			_append_wall_cell_sides(plinth_verts, plinth_normals, occupied, cell, xs, zs, ys)
+		elif y0 >= cap_bottom - 0.001:
+			_append_wall_cell_sides(cap_verts, cap_normals, occupied, cell, xs, zs, ys)
+		else:
+			_append_wall_cell_sides(side_verts, side_normals, occupied, cell, xs, zs, ys)
+
+	var stone: Color = Color(0.62, 0.61, 0.59, 1.0).lerp(color, 0.10)
+	if outer:
+		stone = stone.darkened(0.10)
+	var cap_color := Color(0.80, 0.79, 0.76, 1.0)
+	var plinth_color := Color(0.34, 0.35, 0.38, 1.0)
+	var side_material := _get_textured_material("wall_side_stone", stone, 0.88, TEX_WALL_PANEL, 0.0, 0.62, true)
+	var top_material := _get_textured_material("wall_cap_top", cap_color, 0.78, TEX_WALL_TOP, 0.0, 0.58, true)
+	var cap_material := _get_textured_material("wall_cap_band", cap_color.darkened(0.03), 0.80, TEX_WALL_TOP, 0.0, 0.66, true)
+	var plinth_material := _get_textured_material("wall_plinth", plinth_color, 0.92, TEX_WALL_PANEL, 0.0, 0.85, true)
 	var mesh := ArrayMesh.new()
-	if not side_verts.is_empty():
-		var side_arrays: Array = []
-		side_arrays.resize(Mesh.ARRAY_MAX)
-		side_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(side_verts)
-		side_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(side_normals)
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, side_arrays)
-		mesh.surface_set_material(
-			mesh.get_surface_count() - 1,
-			_get_textured_material("wall_side", color.lightened(0.08), 0.86, TEX_WALL_PANEL, 0.0, 0.52, true)
-		)
-	if not top_verts.is_empty():
-		var top_arrays: Array = []
-		top_arrays.resize(Mesh.ARRAY_MAX)
-		top_arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(top_verts)
-		top_arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(top_normals)
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, top_arrays)
-		mesh.surface_set_material(
-			mesh.get_surface_count() - 1,
-			_get_textured_material(
-				"wall_top",
-				color.lightened(0.24 if outer else 0.16),
-				0.80,
-				TEX_WALL_TOP,
-				0.0,
-				0.48,
-				true
-			)
-		)
+	_add_wall_surface(mesh, side_verts, side_normals, side_material)
+	_add_wall_surface(mesh, plinth_verts, plinth_normals, plinth_material)
+	_add_wall_surface(mesh, cap_verts, cap_normals, cap_material)
+	_add_wall_surface(mesh, top_verts, top_normals, top_material)
 	return mesh
+
+
+func _append_wall_cell_sides(
+	vertices: Array[Vector3],
+	normals: Array[Vector3],
+	occupied: Dictionary,
+	cell: Vector3i,
+	xs: Array[float],
+	zs: Array[float],
+	ys: Array[float]
+) -> void:
+	var x0: float = xs[cell.x]
+	var x1: float = xs[cell.x + 1]
+	var z0: float = zs[cell.z]
+	var z1: float = zs[cell.z + 1]
+	var y0: float = ys[cell.y]
+	var y1: float = ys[cell.y + 1]
+	if not occupied.has(Vector3i(cell.x - 1, cell.y, cell.z)):
+		_append_mesh_quad(vertices, normals, Vector3(x0, y1, z0), Vector3(x0, y1, z1), Vector3(x0, y0, z1), Vector3(x0, y0, z0), Vector3.LEFT)
+	if not occupied.has(Vector3i(cell.x + 1, cell.y, cell.z)):
+		_append_mesh_quad(vertices, normals, Vector3(x1, y1, z1), Vector3(x1, y1, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1), Vector3.RIGHT)
+	if not occupied.has(Vector3i(cell.x, cell.y, cell.z - 1)):
+		_append_mesh_quad(vertices, normals, Vector3(x1, y1, z0), Vector3(x0, y1, z0), Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3.FORWARD)
+	if not occupied.has(Vector3i(cell.x, cell.y, cell.z + 1)):
+		_append_mesh_quad(vertices, normals, Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y0, z1), Vector3(x0, y0, z1), Vector3.BACK)
+
+
+func _add_wall_surface(mesh: ArrayMesh, vertices: Array[Vector3], normals: Array[Vector3], material: Material) -> void:
+	if vertices.is_empty():
+		return
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(vertices)
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(normals)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 
 
 func _expand_wall_rects_for_corners(rects: Array, doorways: Array = []) -> Array:
@@ -975,95 +991,6 @@ func _append_mesh_quad(vertices: Array[Vector3], normals: Array[Vector3], p0: Ve
 	vertices.append(p3)
 	for i in range(6):
 		normals.append(normal)
-
-
-func _add_doorway(parent: Node3D, doorway_name: String, data: Dictionary, span_start: float, span_end: float) -> void:
-	var pos: Vector3 = data.get("pos", Vector3.ZERO)
-	var axis: String = String(data.get("axis", "x"))
-	var thickness: float = MapSpec.WALL_INTERIOR_THICKNESS
-	var height: float = MapSpec.WALL_INTERIOR_HEIGHT
-	var world_center: float = pos.x if axis == "x" else pos.z
-	var local_start: float = span_start - world_center
-	var local_end: float = span_end - world_center
-	var length: float = local_end - local_start
-	if length < 0.35:
-		return
-	var doorway := Node3D.new()
-	doorway.name = doorway_name
-	doorway.position = Vector3(pos.x, 0.0, pos.z)
-	parent.add_child(doorway)
-	var center_along: float = (local_start + local_end) * 0.5
-	var frame_material := _get_textured_material(
-		"door_frame",
-		MapSpec.DOOR_FRAME_COLOR.lightened(0.06),
-		0.74,
-		TEX_WALL_TOP,
-		0.18,
-		0.9,
-		true
-	)
-	var post_height: float = minf(2.0, height)
-	var post_size := Vector3(0.24, post_height, thickness) if axis == "x" else Vector3(thickness, post_height, 0.24)
-	for side in [-1.0, 1.0]:
-		var post_along: float = center_along + side * (length * 0.5 - 0.12)
-		var post_position: Vector3
-		if axis == "x":
-			post_position = Vector3(post_along, post_height * 0.5, 0.0)
-		else:
-			post_position = Vector3(0.0, post_height * 0.5, post_along)
-		_spawn_model(
-			doorway,
-			ENV_BEAM_SCENE,
-			"Post_%s" % ("L" if side < 0.0 else "R"),
-			post_position,
-			post_size,
-			frame_material,
-			false
-		)
-	var lintel_height: float = maxf(height - post_height, 0.05)
-	var lintel_size: Vector3
-	var lintel_position: Vector3
-	if axis == "x":
-		lintel_size = Vector3(length, lintel_height, thickness)
-		lintel_position = Vector3(center_along, post_height + lintel_height * 0.5, 0.0)
-	else:
-		lintel_size = Vector3(thickness, lintel_height, length)
-		lintel_position = Vector3(0.0, post_height + lintel_height * 0.5, center_along)
-	_spawn_model(doorway, ENV_BEAM_SCENE, "Lintel", lintel_position, lintel_size, frame_material, false)
-
-
-func _add_box_wall(parent: Node3D, wall_name: String, center: Vector3, size: Vector3, color: Color, outer: bool) -> void:
-	var body := StaticBody3D.new()
-	body.name = wall_name
-	body.position = center
-	body.collision_layer = 1
-	body.collision_mask = 1
-	parent.add_child(body)
-
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = "Mesh"
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh_instance.mesh = mesh
-	mesh_instance.material_override = _get_material(color, 0.92)
-	body.add_child(mesh_instance)
-
-	var trim := MeshInstance3D.new()
-	trim.name = "Trim"
-	var trim_mesh := BoxMesh.new()
-	trim_mesh.size = Vector3(size.x + 0.04, 0.12, size.z + 0.04)
-	trim.mesh = trim_mesh
-	trim.material_override = _get_material(color.lightened(0.16 if outer else 0.10), 0.85)
-	trim.position = Vector3(0.0, size.y * 0.5 + 0.05, 0.0)
-	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	body.add_child(trim)
-
-	var collision := CollisionShape3D.new()
-	collision.name = "Collision"
-	var shape := BoxShape3D.new()
-	shape.size = size
-	collision.shape = shape
-	body.add_child(collision)
 
 
 func _build_props() -> void:
@@ -1237,13 +1164,14 @@ func _add_box_prop(parent: Node3D, prop_name: String, center: Vector3, size: Vec
 	parent.add_child(body)
 	var is_wooden := color.r > color.b * 1.12
 	if is_wooden:
+		var crate_color := color.lerp(Color(0.98, 0.93, 0.85, 1.0), 0.80)
 		var crate_material := _get_textured_material(
 			"crate_wood",
-			color.lightened(0.18),
+			crate_color,
 			0.82,
 			TEX_WOOD,
 			0.0,
-			0.9,
+			0.95,
 			false
 		)
 		_spawn_model(
@@ -1256,13 +1184,14 @@ func _add_box_prop(parent: Node3D, prop_name: String, center: Vector3, size: Vec
 			true
 		)
 	else:
+		var barrier_color := color.lerp(Color(0.86, 0.82, 0.76, 1.0), 0.85)
 		var barrier_material := _get_textured_material(
-			"barrier_metal",
-			color.lightened(0.12),
-			0.80,
+			"barrier_stone",
+			barrier_color,
+			0.88,
 			TEX_WALL_PANEL,
-			0.12,
-			0.75,
+			0.0,
+			0.62,
 			false
 		)
 		_spawn_model(body, ENV_BEAM_SCENE, "Model", Vector3.ZERO, size, barrier_material, true)
@@ -1282,13 +1211,14 @@ func _add_barrel(parent: Node3D, prop_name: String, center: Vector3, radius: flo
 	body.collision_mask = 1
 	parent.add_child(body)
 
+	var barrel_color := color.lerp(Color(0.86, 0.84, 0.80, 1.0), 0.72)
 	var barrel_material := _get_textured_material(
 		"barrel_metal",
-		color.lightened(0.08),
-		0.55,
+		barrel_color,
+		0.58,
 		TEX_METAL_DRUM,
-		0.18,
-		1.0,
+		0.28,
+		0.9,
 		false
 	)
 	_spawn_model(
@@ -1421,21 +1351,6 @@ func _get_material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:
 	material.albedo_color = color
 	material.roughness = roughness
 	material.metallic = 0.0
-	_materials[key] = material
-	return material
-
-
-## 墙体/门框不接收阴影：墙面是薄几何体，在兼容渲染器的阴影贴图上容易出现自阴影斑点（斜纹闪烁）。
-## 墙体仍然投射阴影；地面与道具照常接收阴影。
-func _get_wall_material(color: Color, roughness: float = 0.92) -> StandardMaterial3D:
-	var key := "wall_" + color.to_html(true) + "_" + str(roughness)
-	if _materials.has(key):
-		return _materials[key] as StandardMaterial3D
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	material.metallic = 0.0
-	material.disable_receive_shadows = true
 	_materials[key] = material
 	return material
 

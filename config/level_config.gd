@@ -12,12 +12,12 @@ const FLOOR_SIZE := Vector2(24.0, 18.0)
 const OUTER_WALL_X := 12.0 - 0.3
 const OUTER_WALL_Z := 9.0 - 0.3
 
-const FLOOR_BASE_COLOR := Color(0.075, 0.10, 0.145, 1.0)
-const FLOOR_GRID_COLOR := Color(0.20, 0.27, 0.37, 1.0)
+const FLOOR_BASE_COLOR := Color(0.28, 0.31, 0.36, 1.0)
+const FLOOR_GRID_COLOR := Color(0.42, 0.45, 0.50, 1.0)
 const FLOOR_GRID_CELL := 1.5
-const OUTSIDE_COLOR := Color(0.03, 0.04, 0.06, 1.0)
-const OUTER_WALL_COLOR := Color(0.31, 0.35, 0.43, 1.0)
-const INNER_WALL_COLOR := Color(0.40, 0.43, 0.50, 1.0)
+const OUTSIDE_COLOR := Color(0.025, 0.032, 0.045, 1.0)
+const OUTER_WALL_COLOR := Color(0.50, 0.50, 0.48, 1.0)
+const INNER_WALL_COLOR := Color(0.64, 0.63, 0.60, 1.0)
 const RANDOM_LEVEL_INDEX := 3
 
 const OUTER_WALLS := [
@@ -27,27 +27,27 @@ const OUTER_WALLS := [
 	{"pos": Vector3(OUTER_WALL_X, WALL_HEIGHT * 0.5, 0.0), "size": Vector3(WALL_THICKNESS, WALL_HEIGHT, FLOOR_SIZE.y)},
 ]
 
-const SUN_COLOR := Color(0.82, 0.88, 1.0, 1.0)
-const SUN_ENERGY := 0.85
-const SUN_ROTATION_DEGREES := Vector3(-58.0, -38.0, 0.0)
+const SUN_COLOR := Color(1.0, 0.96, 0.90, 1.0)
+const SUN_ENERGY := 0.95
+const SUN_ROTATION_DEGREES := Vector3(-54.0, -36.0, 0.0)
 ## 方向光只用一个正交阴影分片（2 分片会多一次阴影渲染），并加大偏移避免墙面 self-shadow 斑点。
 const SUN_SHADOW_MAX_DISTANCE := 60.0
 const SUN_SHADOW_SPLIT_1 := 0.1
 const SUN_SHADOW_BIAS := 0.2
 const SUN_SHADOW_NORMAL_BIAS := 4.0
-const AMBIENT_COLOR := Color(0.30, 0.40, 0.60, 1.0)
-const AMBIENT_ENERGY := 0.42
-const BACKGROUND_COLOR := Color(0.035, 0.05, 0.08, 1.0)
+const AMBIENT_COLOR := Color(0.38, 0.44, 0.58, 1.0)
+const AMBIENT_ENERGY := 0.55
+const BACKGROUND_COLOR := Color(0.022, 0.030, 0.045, 1.0)
 
 ## 氛围：非体积雾与泛光（Compatibility 渲染器可用；低画质会关闭泛光）。
 const FOG_ENABLED := true
-const FOG_LIGHT_COLOR := Color(0.16, 0.25, 0.40, 1.0)
-const FOG_LIGHT_ENERGY := 0.65
-const FOG_DENSITY := 0.012
+const FOG_LIGHT_COLOR := Color(0.14, 0.18, 0.25, 1.0)
+const FOG_LIGHT_ENERGY := 0.55
+const FOG_DENSITY := 0.009
 const GLOW_ENABLED := true
-const GLOW_INTENSITY := 0.8
+const GLOW_INTENSITY := 0.7
 const GLOW_STRENGTH := 1.0
-const GLOW_BLOOM := 0.12
+const GLOW_BLOOM := 0.10
 const GLOW_HDR_THRESHOLD := 0.85
 
 const TARGET_INFO := {
